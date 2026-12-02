@@ -1,0 +1,43 @@
+----------
+1. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 21)
+	getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+	            ^^^^^^^^^^^^^^^^^^^^^
+The method setStatusBarColor(int) from the type Window is deprecated
+----------
+2. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 21)
+	getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+	                                              ^^^^^^^^^^^^^^^^^^^^^^^^^
+The method setNavigationBarColor(int) from the type Window is deprecated
+----------
+3. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 21)
+	getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+	                                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The method setSystemUiVisibility(int) from the type View is deprecated
+----------
+4. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 21)
+	getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+	                                                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The field View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR is deprecated
+----------
+5. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 21)
+	getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+	                                                                                                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The field View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR is deprecated
+----------
+6. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 23)
+	root.setOnApplyWindowInsetsListener((v,insets)->{root.setPadding(dp(24),insets.getSystemWindowInsetTop()+dp(8),dp(24),insets.getSystemWindowInsetBottom()+dp(16));return insets;});root.requestApplyInsets();
+	                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+The method getSystemWindowInsetTop() from the type WindowInsets is deprecated
+----------
+7. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\MainActivity.java (at line 23)
+	root.setOnApplyWindowInsetsListener((v,insets)->{root.setPadding(dp(24),insets.getSystemWindowInsetTop()+dp(8),dp(24),insets.getSystemWindowInsetBottom()+dp(16));return insets;});root.requestApplyInsets();
+	                                                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The method getSystemWindowInsetBottom() from the type WindowInsets is deprecated
+----------
+----------
+8. WARNING in C:\Users\clont\.gemini\antigravity\scratch\campus-runner-v1.3.7-open\work\android-app\src\local\xbud\runner\RunService.java (at line 9)
+	return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title).setContentText(detail).setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"ÔÝÍ£ÈÎÎñ",stop).build()).build();
+	                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The constructor Notification.Action.Builder(int, CharSequence, PendingIntent) is deprecated
+----------
+8 problems (8 warnings)

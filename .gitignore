@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.env
+*.pk8
+*.pem
+*.key
+*.jks
+*.keystore
+Runner/
+work/android-app/bundle-stage/
+work/android-app/bin/
+work/android-app/obj/
+temp/*
+outputs/*
+
+work/android-app/build/payload.zip
