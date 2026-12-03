@@ -2,8 +2,8 @@
 import json,math,re,threading,time
 from pathlib import Path
 from datetime import datetime
-from mumu_bridge import MuMu,ROOT,LAB,RUN_PERMISSIONS,distance,save_json
-from campus_routes import RoadGraph,interpolate
+from mumu_bridge import MuMu,RUN_PERMISSIONS,distance,save_json
+from campus_routes import interpolate
 from vision_runner import OCR,read_checkpoint,recover_viewport
 from checkpoint_calibration import load_points,graph_for,calibrate,store_point
 from campus_profiles import load_profile, require_route, matches_record
@@ -65,7 +65,9 @@ class Runner:
   self.app=Path(appdir);self.data=Path(datadir);self.update=update;self.cancel=cancel
   self.profile=require_route(load_profile(self.app,campus_id));self.total=self.profile['required_checkpoints'];self.m=mumu if mumu is not None else MuMu()
   self.start_requested=False;self.resume_state=None;self.before_count=None;self.visited=[];self.passed=0;self.current_checkpoint=None;self.latest_metrics=None;self.initial_read=None
-  load_points(self.app,self.data,self.profile);self.graph=graph_for(self.app,self.data,self.profile);self.started=False;self.motion=None;self.ocr=None
+  load_points(self.app,self.data,self.profile)
+  self.graph=graph_for(self.app,self.profile)
+  self.started=False;self.motion=None;self.ocr=None
   self.session=self.data/'runs'/datetime.now().strftime('%Y%m%d-%H%M%S');self.session.mkdir(parents=True,exist_ok=True)
  def emit(self,title,detail='',**kw):
   if 'passed' in kw:self.passed=kw['passed']

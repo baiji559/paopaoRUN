@@ -14,8 +14,8 @@
 
 ## 打开方式
 
-- **VS Code**：打开工作区 [校园跑助手-v1.3.7.code-workspace](校园跑助手-v1.3.7.code-workspace) 或直接打开仓库根目录（`.vscode/` 已配置 UTF-8 编码、Python 路径与验证/构建任务）。
-- **Visual Studio**：打开解决方案 [校园跑助手-v1.3.7.sln](校园跑助手-v1.3.7.sln)（关联 [work/android-app/CampusRunnerSetup.csproj](work/android-app/CampusRunnerSetup.csproj)），可直接编辑与编译 Windows 安装器与桌面控制台。
+- **VS Code**：打开工作区 [校园跑助手-v1.3.7(open).code-workspace](校园跑助手-v1.3.7%28open%29.code-workspace) 或直接打开仓库根目录。两种方式都使用 `.vscode/` 的设置。
+- **Visual Studio**：打开解决方案 [校园跑助手-v1.3.7.sln](校园跑助手-v1.3.7.sln) 编辑与编译 Windows 安装器。首次打包请运行 `build_bundle.py`，生成解决方案所需的 `work/android-app/build/payload.zip`。
 
 ## 一键部署与使用步骤
 
@@ -28,18 +28,24 @@
 
 - `work/android-app/Setup.cs`、`SetupEnv.cs`、`CampusRunnerSetup.csproj`：Windows 一键部署向导与桌面控制面板（C# WinForms）。
 - `work/android-app/bootstrap.py`、`bridge_server.py`、`runner_engine.py`、`vision_runner.py`、`checkpoint_calibration.py`、`campus_profiles.py`：本地桥接服务、运行引擎、图像识别与点位校准模块（全部以可读 `.py` 源码发布）。
-- `work/android-app/src/`、`build_app.py`：Android 端 `local.xbud.runner` 源码与打包脚本。
+- `work/android-app/src/`、`AndroidManifest.xml`、`res/`：Android 控制端源码和资源。
 - `work/android-app/assets/`、`north_survey.py`、`seed_north_profile.py`：校区路网图、坐标规则配置与生成脚本。
 - `work/android-app/validate_app.py`、`validate_campuses.py`、`validate_release.py`：离线回归测试套件。
 - `work/mumu/`：MuMu 模拟器桥接、视觉定位、路径规划与 `ui-reader` 读数组件源码。
+- `work/apk_build.py`：两个 Android APK 共用的编译、签名和校验流程。
 - `outputs/`：生成的直装版 `.exe` 安装器、`.apk` 安装包与构建清单。
 
 ## 本地构建与验证
 
-依赖 Windows 10/11 x64、Python 3.12（`numpy==2.3.5`、`pillow==13.0.0`）、Windows 简体中文 OCR、Java 11+、Android SDK（`build-tools/36.0.0`、`platforms/android-37.0`）、ECJ 3.26.0 与 .NET Framework 4.x `csc.exe`。
+依赖 Windows 10/11 x64、Python 3.12（依赖见 `requirements.txt`）、Windows 简体中文 OCR、Java 11+、Android SDK（`build-tools/36.0.0`、`platforms/android-37.0`）、ECJ 3.26.0 与 .NET Framework 4.x `csc.exe`。在工作区根目录运行：
 
 ```powershell
-E:\AndroidLab\Xiaobudian\Runner\1.3.0\runtime\python.exe work/android-app/validate_release.py
-E:\AndroidLab\Xiaobudian\Runner\1.3.0\runtime\python.exe work/android-app/build_app.py
-E:\AndroidLab\Xiaobudian\Runner\1.3.0\runtime\python.exe work/android-app/build_bundle.py
+python work/android-app/validate_release.py
+python work/android-app/build_app.py
+python work/mumu/build_ui_reader.py
+python work/android-app/build_bundle.py
 ```
+
+`build_bundle.py` 会先从当前源码构建和校验两个 APK，再生成 Windows 安装器和 SHA-256 清单。回归测试使用本机回环地址和 Windows OCR，并在报告中列出缺少素材的历史截图用例。
+
+默认工具路径沿用 `E:\AndroidLab\Xiaobudian`。可以通过 `XBUD_BUILD_ROOT` 设置工具目录，或单独指定 `JAVA_HOME`、`ANDROID_SDK_ROOT`、`XBUD_ECJ_JAR`、`XBUD_APK_KEY`、`XBUD_APK_CERT`。安装器额外使用便携 Python 目录和本地原版 APK，可用 `XBUD_PYTHON_RUNTIME`、`XBUD_ORIGINAL_APK` 指定。

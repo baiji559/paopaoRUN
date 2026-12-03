@@ -6,11 +6,10 @@ __pycache__/
 *.key
 *.jks
 *.keystore
-Runner/
+/Runner/
 work/android-app/bundle-stage/
 work/android-app/bin/
 work/android-app/obj/
 temp/*
 outputs/*
-
-work/android-app/build/payload.zip
+work/android-app/build/

@@ -3,6 +3,7 @@
   "files.autoGuessEncoding": false,
   "editor.tabSize": 4,
   "python.analysis.extraPaths": [
+    "${workspaceFolder}/work",
     "${workspaceFolder}/work/android-app",
     "${workspaceFolder}/work/mumu"
   ],
@@ -10,6 +11,7 @@
     "**/__pycache__": true,
     "**/*.pyc": true,
     "work/android-app/bundle-stage": true,
+    "work/android-app/build": true,
     "work/android-app/bin": true,
     "work/android-app/obj": true
   }

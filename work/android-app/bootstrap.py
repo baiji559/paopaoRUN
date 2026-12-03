@@ -6,11 +6,7 @@ APP_VERSION = '1.3.7'
 PORT = 38261
 
 
-def resolve_app_dir():
-    return Path(__file__).resolve().parent
-
-
-APP = resolve_app_dir()
+APP = Path(__file__).resolve().parent
 INSTALL = APP.parent
 RUNTIME = INSTALL / 'runtime'
 

@@ -1,4 +1,4 @@
-"""Read markers and camera motion from locally captured Android map frames."""
+"""Read markers and convert map distances from locally captured Android frames."""
 from dataclasses import dataclass,asdict
 from pathlib import Path
 import math
@@ -31,7 +31,9 @@ def components(mask):
         yield (int(xs.min()),int(ys.min()),int(xs.max())+1,int(ys.max())+1),len(pixels),xs,ys
 
 def image_array(image):
-    if isinstance(image,(str,Path)):image=Image.open(image)
+    if isinstance(image, (str, Path)):
+        with Image.open(image) as frame:
+            return np.asarray(frame.convert('RGB'))
     return np.asarray(image.convert('RGB'))
 
 def detect_markers(image):
@@ -94,24 +96,6 @@ def detect_markers(image):
     current=min(candidates,key=lambda x:x[0])[1]
     return {'width':width,'height':height,'target':asdict(targets[0]),'current':asdict(current)}
 
-def map_translation(before,after):
-    """Return map landmark displacement in pixels, independent of GPS marker."""
-    a=image_array(before);b=image_array(after)
-    if a.shape!=b.shape:raise ValueError('Map frame size changed during calibration.')
-    height,width=a.shape[:2]
-    box=(slice(int(height*.18),int(height*.70)),slice(int(width*.10),int(width*.75)))
-    first=np.mean(a[box],axis=2).astype(float);second=np.mean(b[box],axis=2).astype(float)
-    window=np.outer(np.hanning(first.shape[0]),np.hanning(first.shape[1]))
-    f1=np.fft.fft2((first-first.mean())*window);f2=np.fft.fft2((second-second.mean())*window)
-    cross=f2*np.conjugate(f1);cross/=np.maximum(np.abs(cross),1e-9)
-    correlation=np.fft.ifft2(cross).real
-    py,px=np.unravel_index(np.argmax(correlation),correlation.shape)
-    peak=float(correlation[py,px]);dx=float(px);dy=float(py)
-    if dx>first.shape[1]/2:dx-=first.shape[1]
-    if dy>first.shape[0]/2:dy-=first.shape[0]
-    if peak<.035:raise ValueError(f'Camera calibration confidence too low ({peak:.3f}).')
-    return np.array([dx,dy]),peak
-
 def passed_markers(image):
     """White drop pins with yellow ticks, used to register checkpoint zooms."""
     a=image_array(image);height,width=a.shape[:2];r,g,b=(a[:,:,i] for i in range(3));scale=width/900
@@ -127,38 +111,6 @@ def passed_markers(image):
         result.append({'x':x,'y':y+31*scale,'bounds':bounds})
     return result
 
-def camera_at_checkpoint(image,gps,old_target,camera):
-    marks=detect_markers(image);own=np.array([marks['current']['x'],marks['current']['y']])
-    dx,dy=east_north(gps,old_target);norm=dx*dx+dy*dy
-    if norm<36:raise ValueError('Too close to passed point to register zoom reliably.')
-    choices=[]
-    for mark in passed_markers(image):
-        vx,vy=np.array([mark['x'],mark['y']])-own
-        radius=math.hypot(vx,vy)
-        if not 16<radius<220:continue
-        a=(vx*dx-vy*dy)/norm;b=(vx*dy+vy*dx)/norm
-        if .2<a<20 and abs(b)<a*.15:choices.append((radius,a,b,mark))
-    if not choices:raise ValueError('Cannot register new zoom from the nearby passed-point marker.')
-    _,a,b,mark=min(choices,key=lambda p:p[0]);new=dict(camera)
-    new['pixels_per_meter_matrix']=[[a,b],[b,-a]];new['registered_passed_marker']=mark
-    return new
-
-def confirm_same_map_scale(before,after):
-    """Confirm landmark translation against explicit wrong-scale controls."""
-    first=Image.open(before) if isinstance(before,(str,Path)) else before
-    second=Image.open(after) if isinstance(after,(str,Path)) else after
-    _,base=map_translation(first,second)
-    controls=[]
-    for ratio in (.8,1.2):
-        resized=first.resize((round(first.width*ratio),round(first.height*ratio)))
-        canvas=Image.new('RGB',first.size,'white');canvas.paste(resized,((first.width-resized.width)//2,(first.height-resized.height)//2))
-        try:_,score=map_translation(canvas,second)
-        except ValueError:score=0.
-        controls.append(score)
-    if base<.15 or base<2*max(controls):
-        raise ValueError(f'Map scale cannot be confirmed from landmarks ({base:.3f}; controls {controls}).')
-    return {'same_scale_confidence':base,'wrong_scale_controls':controls}
-
 def east_north(origin,point):
     radius=6371008.8
     return np.array([math.radians(point['longitude']-origin['longitude'])*radius*math.cos(math.radians(origin['latitude'])),math.radians(point['latitude']-origin['latitude'])*radius])
@@ -167,20 +119,6 @@ def offset_point(origin,east,north):
     radius=6371008.8
     return {'longitude':origin['longitude']+math.degrees(east/(radius*math.cos(math.radians(origin['latitude'])))),
             'latitude':origin['latitude']+math.degrees(north/radius)}
-
-def camera_from_samples(base,east,north,gps_base,gps_east,gps_north):
-    detected=[detect_markers(p) for p in [base,east,north]]
-    shift_e,confidence_e=map_translation(base,east);shift_n,confidence_n=map_translation(base,north)
-    own=[np.array([x['current']['x'],x['current']['y']]) for x in detected]
-    screen=np.column_stack([own[1]-own[0]-shift_e,own[2]-own[0]-shift_n])
-    world=np.column_stack([east_north(gps_base,gps_east),east_north(gps_base,gps_north)])
-    if abs(np.linalg.det(world))<20:raise ValueError('GPS calibration points are too close or not independent.')
-    matrix=screen@np.linalg.inv(world)
-    singular=np.linalg.svd(matrix,compute_uv=False)
-    if min(singular)<.2 or max(singular)>30 or max(singular)/min(singular)>1.8:
-        raise ValueError(f'Unstable camera geometry: {singular.tolist()}')
-    return {'pixels_per_meter_matrix':matrix.tolist(),'frame_width':detected[0]['width'],'frame_height':detected[0]['height'],
-            'camera_confidence':[confidence_e,confidence_n]}
 
 def target_position(image,gps,camera):
     markers=detect_markers(image)

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import numpy as np
 from campus_vision import target_position, offset_point, detect_markers, east_north
-from mumu_bridge import distance, checked_point
+from mumu_bridge import distance, checked_point, save_json
 from campus_routes import RoadGraph
 from vision_runner import read_checkpoint
 from campus_profiles import asset_path, matches_record
@@ -30,7 +30,7 @@ def load_points(app, data, profile):
             profile['checkpoints'][name] = checked_point(item['coordinate'])
 
 
-def graph_for(app, data, profile):
+def graph_for(app, profile):
     base = asset_path(app, profile.get('graph_asset', 'campus-graph.json'))
     g = json.loads(base.read_text(encoding='utf8'))
     c = catalog(app, profile)
@@ -45,9 +45,7 @@ def graph_for(app, data, profile):
             if distance(g['nodes'][aa], g['nodes'][bb]) > 180:
                 raise RuntimeError('操场点位间距异常，不能建立路线。')
             g['edges'].append([aa, bb])
-    p = Path(data) / 'calibrated-campus-graph.json'
-    p.write_text(json.dumps(g, ensure_ascii=False, indent=2), encoding='utf8')
-    return RoadGraph(p)
+    return RoadGraph(g)
 
 
 def store_point(app, data, profile, name, proof):
@@ -59,17 +57,9 @@ def store_point(app, data, profile, name, proof):
     if distance(point, profile['seed_wgs84']) > 800:
         raise RuntimeError('校准点位超出校园范围。')
 
-    before = profile['checkpoints'].get(name)
-    profile['checkpoints'][name] = point
-    try:
-        graph = graph_for(app, data, profile)
-        graph.route(proof['origin'], point, max_snap=profile.get('max_road_snap_m',35))
-    except BaseException:
-        if before is None:
-            profile['checkpoints'].pop(name, None)
-        else:
-            profile['checkpoints'][name] = before
-        raise
+    updated = {**profile, 'checkpoints': {**profile['checkpoints'], name: point}}
+    graph = graph_for(app, updated)
+    graph.route(proof['origin'], point, max_snap=profile.get('max_road_snap_m', 35))
 
     path = Path(data) / 'calibrated-checkpoints.json'
     saved = {'campus_id': profile.get('campus_id', 'shgs-jiading'), 'school': profile['school'], 'app_version': profile['version'], 'points': {}}
@@ -78,9 +68,8 @@ def store_point(app, data, profile, name, proof):
         if matches_record(old, profile) and old.get('app_version') == saved['app_version']:
             saved = old
     saved['points'][name] = proof
-    temp = path.with_suffix('.tmp')
-    temp.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding='utf8')
-    temp.replace(path)
+    save_json(path, saved)
+    profile['checkpoints'][name] = point
     return graph
 
 

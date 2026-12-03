@@ -6,6 +6,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import time
 import threading
 from PIL import Image
@@ -319,9 +320,14 @@ class MuMu:
         if delay:
             time.sleep(delay)
 
-    def capture_settled(self,path,delay=3):
-        time.sleep(delay)
-        return self.screenshot(path)
-
-def save_json(path,data):
-    Path(path).write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
+def save_json(path, data):
+    path = Path(path)
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    temp = tempfile.NamedTemporaryFile(mode='w', encoding='utf8', dir=path.parent, delete=False)
+    pending = Path(temp.name)
+    try:
+        with temp:
+            temp.write(payload)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)

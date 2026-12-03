@@ -1,5 +1,6 @@
 """Offline campus and rule-boundary tests. Does not connect to an emulator."""
-import sys, json, tempfile, threading, unittest, http.client
+import sys, json, os, tempfile, threading, unittest, http.client
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch, Mock
 APP=Path(__file__).parent
@@ -67,6 +68,18 @@ class CampusTests(unittest.TestCase):
   with patch.object(b.m,'adb',return_value=b'ActivityRecord RunAdvancedActivity'):
    with self.assertRaisesRegex(ValueError,'仍有运动记录'):b.select_campus('shgs-jiading')
   self.assertEqual(b.campus_id,'shmcvc-north');self.assertFalse((self.data/'selected-campus.json').exists())
+ def test_switch_does_not_restore_yesterdays_paused_state(self):
+  bridge = self.bridge()
+  state_file = self.data / 'state.json'
+  state_file.write_text(json.dumps({
+   'phase': 'paused', 'action': 'open-app', 'metrics': {'distance_km': .4},
+  }), encoding='utf8')
+  yesterday = (datetime.now() - timedelta(days=1)).timestamp()
+  os.utime(state_file, (yesterday, yesterday))
+  with patch.object(bridge.m, 'adb', return_value=b''):
+   state = bridge.select_campus('shgs-jiading')
+  self.assertEqual(state['phase'], 'idle')
+  self.assertFalse(state['can_resume'])
  def test_switch_blocked_while_worker_alive(self):
   b=self.bridge();b.thread=Mock();b.thread.is_alive.return_value=True
   with self.assertRaisesRegex(ValueError,'正在进行'):b.select_campus('shgs-jiading')
@@ -138,7 +151,7 @@ class NorthGeometryTests(unittest.TestCase):
  def test_graph_routes_all_targets_and_never_adds_field_chords(self):
   from checkpoint_calibration import graph_for
   from mumu_bridge import distance
-  road=graph_for(APP,self.data,self.profile)
+  road=graph_for(APP,self.profile)
   self.assertEqual(catalog(APP,self.profile)['field_order'],[])
   self.assertTrue(all(not k.startswith('checkpoint_') for k in road.nodes))
   for start in self.profile['checkpoints'].values():

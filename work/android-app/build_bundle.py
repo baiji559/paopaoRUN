@@ -5,73 +5,74 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
+from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFont
 
-APP_VERSION = '1.3.7'
-ROOT = Path(__file__).resolve().parents[2]
-APP = Path(__file__).parent
-REF_ROOT = Path(r'E:\AndroidLab\Xiaobudian')
-RUNTIME_SRC = REF_ROOT / 'Runner/1.3.0/runtime'
-CSC = Path(r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-
-STAGE = APP / 'bundle-stage'
-RUNTIME = STAGE / 'runtime'
-DEPLOY = STAGE / 'app'
-ASSETS = DEPLOY / 'assets'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from apk_build import APP, APP_VERSION, OUTPUTS, READER, RUNNER_APK, TEMP, WORK, build_apk, build_root
 
 
 def stage_python_app(out_app_dir: Path) -> list[str]:
     modules = [
-        ('bootstrap.py', APP / 'bootstrap.py'),
-        ('bridge_server.py', APP / 'bridge_server.py'),
-        ('runner_engine.py', APP / 'runner_engine.py'),
-        ('vision_runner.py', APP / 'vision_runner.py'),
-        ('checkpoint_calibration.py', APP / 'checkpoint_calibration.py'),
-        ('campus_profiles.py', APP / 'campus_profiles.py'),
-        ('mumu_bridge.py', ROOT / 'work/mumu/mumu_bridge.py'),
-        ('campus_routes.py', ROOT / 'work/mumu/campus_routes.py'),
-        ('campus_vision.py', ROOT / 'work/mumu/campus_vision.py'),
+        APP / 'bootstrap.py',
+        APP / 'bridge_server.py',
+        APP / 'runner_engine.py',
+        APP / 'vision_runner.py',
+        APP / 'checkpoint_calibration.py',
+        APP / 'campus_profiles.py',
+        WORK / 'mumu/mumu_bridge.py',
+        WORK / 'mumu/campus_routes.py',
+        WORK / 'mumu/campus_vision.py',
     ]
-    names = []
-    for rel_name, src_path in modules:
-        if not src_path.is_file():
-            raise RuntimeError(f'缺少源码模块：{src_path}')
-        shutil.copy2(src_path, out_app_dir / rel_name)
-        names.append(rel_name)
-    return names
+    for source in modules:
+        shutil.copy2(source, out_app_dir / source.name)
+    return [source.name for source in modules]
 
 
 def build() -> None:
-    if STAGE.exists():
-        shutil.rmtree(STAGE)
-    for p in (RUNTIME, DEPLOY, ASSETS):
-        p.mkdir(parents=True, exist_ok=True)
-    (ROOT / 'outputs').mkdir(parents=True, exist_ok=True)
-    (ROOT / 'temp').mkdir(parents=True, exist_ok=True)
-    (APP / 'build').mkdir(parents=True, exist_ok=True)
+    reference = build_root()
+    runtime_src = Path(os.environ.get('XBUD_PYTHON_RUNTIME') or reference / 'Runner/1.3.0/runtime')
+    original_apk = Path(os.environ.get('XBUD_ORIGINAL_APK') or reference / 'work/awesome/input/xiaobudian-2.6.8-original.apk')
+    csc = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    for required in (runtime_src / 'pythonw.exe', runtime_src / 'python312.zip', original_apk, csc):
+        if not required.is_file():
+            raise FileNotFoundError(f'缺少安装包构建依赖：{required}')
 
-    if not RUNTIME_SRC.exists():
-        raise RuntimeError(f'缺少便携 Python 运行时目录：{RUNTIME_SRC}')
+    OUTPUTS.mkdir(exist_ok=True)
+    TEMP.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix='installer-', dir=TEMP) as directory:
+        build_installer(Path(directory), runtime_src, original_apk, csc)
+
+
+def build_installer(stage, runtime_src, original_apk, csc):
+    contents = stage / 'contents'
+    runtime = contents / 'runtime'
+    deploy = contents / 'app'
+    assets = deploy / 'assets'
+    assets.mkdir(parents=True)
+    build_apk(APP, assets / 'runner.apk')
+    build_apk(READER, assets / 'ui-reader.apk')
+    shutil.copyfile(original_apk, assets / 'xiaobudian.apk')
     shutil.copytree(
-        RUNTIME_SRC,
-        RUNTIME,
-        dirs_exist_ok=True,
+        runtime_src,
+        runtime,
         ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo', '*.pdb', 'test', 'tests'),
     )
-    (RUNTIME / 'python312._pth').write_text(
+    (runtime / 'python312._pth').write_text(
         'python312.zip\n.\nDLLs\nLib/site-packages\n../app\nimport site\n',
         encoding='utf8',
     )
 
-    py_entries = stage_python_app(DEPLOY)
+    py_entries = stage_python_app(deploy)
 
-    shutil.copy2(APP / 'ocr_worker.ps1', DEPLOY / 'ocr_worker.ps1')
+    shutil.copy2(APP / 'ocr_worker.ps1', deploy / 'ocr_worker.ps1')
     for source in (APP / 'assets').rglob('*.json'):
         rel_asset = source.relative_to(APP / 'assets')
         if 'evidence' in rel_asset.parts:
             continue
-        dest_asset = ASSETS / rel_asset
+        dest_asset = assets / rel_asset
         dest_asset.parent.mkdir(parents=True, exist_ok=True)
         if rel_asset.as_posix() == 'campus-catalog.json':
             catalog_data = json.loads(source.read_text(encoding='utf8'))
@@ -80,26 +81,13 @@ def build() -> None:
         else:
             shutil.copy2(source, dest_asset)
 
-    runner_apk = ROOT / f'outputs/校园跑助手-v{APP_VERSION}-直装版.apk'
-    reader_apk = REF_ROOT / 'outputs/MuMu-本地运动读数-v1.1.apk'
-    orig_apk = REF_ROOT / 'work/awesome/input/xiaobudian-2.6.8-original.apk'
-    for req in (runner_apk, reader_apk, orig_apk):
-        if not req.exists():
-            raise RuntimeError(f'缺少构建输入文件：{req}')
-
-    shutil.copy2(runner_apk, ASSETS / 'runner.apk')
-    shutil.copy2(reader_apk, ASSETS / 'ui-reader.apk')
-    if (ASSETS / 'xiaobudian.apk').exists():
-        (ASSETS / 'xiaobudian.apk').chmod(0o666)
-    shutil.copyfile(orig_apk, ASSETS / 'xiaobudian.apk')
-
     im = Image.new('RGB', (720, 120), 'white')
     draw = ImageDraw.Draw(im)
     font = ImageFont.truetype('C:/Windows/Fonts/msyh.ttc', 48)
     draw.text((24, 20), '中文识别环境正常', font=font, fill='black')
-    im.save(ASSETS / 'ocr-check.png')
+    im.save(assets / 'ocr-check.png')
 
-    (DEPLOY / 'uninstall.ps1').write_text(r'''param([string]$DataRoot = '')
+    (deploy / 'uninstall.ps1').write_text(r'''param([string]$DataRoot = '')
 $ErrorActionPreference='Stop'
 if (-not $DataRoot) {
     $DataRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\data'))
@@ -128,32 +116,21 @@ if(Test-Path -LiteralPath $pidFile){
 Write-Output '后台已停止，登录启动已取消。可自行删除 Runner 目录；MuMu 和小步点数据会保留。'
 ''', encoding='utf-8-sig')
 
-    app_pyc_files = [str(p.relative_to(STAGE)) for p in DEPLOY.rglob('*.pyc')]
-    if app_pyc_files:
-        raise RuntimeError(f'app 目录存在多余 .pyc 文件：{app_pyc_files}')
-    missing_py = [name for name in py_entries if not (DEPLOY / name).is_file()]
-    if missing_py:
-        raise RuntimeError(f'app 目录缺少 .py 源码：{missing_py}')
-    app_exe_files = [str(p.relative_to(STAGE)) for p in DEPLOY.rglob('*.exe')]
-    if app_exe_files:
-        raise RuntimeError(f'app 目录存在多余 .exe 文件：{app_exe_files}')
-
-    payload = APP / 'build/payload.zip'
+    payload = stage / 'payload.zip'
     with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for p in STAGE.rglob('*'):
+        for p in sorted(contents.rglob('*')):
             if p.is_file():
-                z.write(p, p.relative_to(STAGE).as_posix())
+                z.write(p, p.relative_to(contents).as_posix())
 
-    dest = ROOT / f'outputs/校园跑助手-一键部署-v{APP_VERSION}-直装版.exe'
-    os.environ['TEMP'] = os.environ['TMP'] = str(ROOT / 'temp')
+    staged_installer = stage / 'Setup.exe'
     cmd = [
-        str(CSC),
+        str(csc),
         '/nologo',
         '/codepage:65001',
         '/target:winexe',
         '/platform:x64',
         '/optimize+',
-        f'/out:{dest}',
+        f'/out:{staged_installer}',
         f'/resource:{payload},payload.zip',
         '/reference:System.Windows.Forms.dll',
         '/reference:System.Drawing.dll',
@@ -163,28 +140,40 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
         str(APP / 'Setup.cs'),
         str(APP / 'SetupEnv.cs'),
     ]
-    p = subprocess.run(cmd, capture_output=True)
-    (APP / 'build/setup-compile.log').write_bytes(p.stdout + p.stderr)
+    env = {**os.environ, 'TEMP': str(stage), 'TMP': str(stage)}
+    p = subprocess.run(cmd, capture_output=True, env=env)
     if p.returncode:
         raise RuntimeError(p.stdout.decode('utf8', 'replace') + p.stderr.decode('utf8', 'replace'))
 
+    runner_apk = OUTPUTS / RUNNER_APK
+    dest = OUTPUTS / f'校园跑助手-一键部署-v{APP_VERSION}-直装版.exe'
     manifest = {
         'version': APP_VERSION,
-        'apk': {'path': str(runner_apk), 'sha256': hashlib.sha256(runner_apk.read_bytes()).hexdigest()},
+        'apk': {'path': str(runner_apk), 'sha256': sha256(assets / 'runner.apk')},
         'installer': {
             'path': str(dest),
-            'sha256': hashlib.sha256(dest.read_bytes()).hexdigest(),
-            'bytes': dest.stat().st_size,
+            'sha256': sha256(staged_installer),
+            'bytes': staged_installer.stat().st_size,
         },
         'python_source_files': py_entries,
         'includes_python_numpy_pillow': True,
         'mumu_auto_detect': True,
         'windows_chinese_ocr_required': True,
     }
-    (ROOT / f'outputs/校园跑助手-v{APP_VERSION}-直装版-manifest.json').write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf8'
-    )
-    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    report = stage / 'manifest.json'
+    details = json.dumps(manifest, ensure_ascii=False, indent=2)
+    report.write_text(details, encoding='utf8')
+    (APP / 'build').mkdir(exist_ok=True)
+    payload.replace(APP / 'build/payload.zip')
+    (assets / 'runner.apk').replace(runner_apk)
+    staged_installer.replace(dest)
+    report.replace(OUTPUTS / f'校园跑助手-v{APP_VERSION}-直装版-manifest.json')
+    print(details)
+
+
+def sha256(path):
+    with path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
 if __name__ == '__main__':

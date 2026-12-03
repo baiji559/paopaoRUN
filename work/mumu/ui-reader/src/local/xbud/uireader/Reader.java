@@ -5,7 +5,6 @@ import android.os.*;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Rect;
-import android.view.InputEvent;
 import android.view.MotionEvent;
 import org.json.*;
 public class Reader extends Instrumentation {

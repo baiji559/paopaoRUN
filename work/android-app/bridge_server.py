@@ -8,11 +8,7 @@ from campus_profiles import registry, load_profile, record_dir, selected_campus,
 APP_VERSION = '1.3.7'
 
 
-def resolve_app_dir():
-    return Path(__file__).resolve().parent
-
-
-APP = resolve_app_dir()
+APP = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--root', default=r'E:\AndroidLab\Xiaobudian')
 parser.add_argument('--data', required=True)
@@ -82,19 +78,25 @@ class Bridge:
             'logs': [],
             'background': '电脑后台已连接',
         }
-        self.previous_state = None
-        state_file = self.record_data / 'state.json'
-        if state_file.exists() and datetime.fromtimestamp(state_file.stat().st_mtime).date() == datetime.now().date():
-            try:
-                self.previous_state = json.loads(state_file.read_text(encoding='utf8'))
-            except (ValueError, OSError):
-                pass
+        self.previous_state = self.read_previous_state(self.record_data)
         self.load_result()
         self.load_paused_state()
 
+    @staticmethod
+    def read_previous_state(data):
+        state_file = data / 'state.json'
+        try:
+            if datetime.fromtimestamp(state_file.stat().st_mtime).date() == datetime.now().date():
+                saved = json.loads(state_file.read_text(encoding='utf8'))
+                if isinstance(saved, dict):
+                    return saved
+        except (ValueError, OSError):
+            pass
+        return None
+
     def load_paused_state(self):
         # Startup writes state in load_result, so the prior snapshot is captured before it.
-        saved = getattr(self, 'previous_state', None)
+        saved = self.previous_state
         if saved and matches_record(saved, self.profile) and saved.get('phase') in ('error', 'paused') and saved.get('action') == 'open-app' and not (self.record_data / 'pending-result.json').exists():
             self.update(**saved)
 
@@ -319,8 +321,10 @@ class Bridge:
         self.update(phase='ready', title='准备另一次运行', detail='旧记录待核对信息已保留，开始单独的新记录。', metrics=None, passed=0, action='run', unverified_record_archive=str(folder))
 
     def select_campus(self, campus_id):
+        from mumu_bridge import save_json
+
         with self.lock:
-            profile = load_profile(self.app, str(campus_id))
+            profile = load_profile(self.app, campus_id)
             if self.thread and self.thread.is_alive():
                 raise ValueError('任务或环境检查正在进行，请暂停后切换校区。')
             if campus_id == self.campus_id:
@@ -337,31 +341,12 @@ class Bridge:
                 raise ValueError('小步点仍有运动记录，请先处理原记录，再切换校区。')
             target = record_dir(self.data, campus_id)
             target.mkdir(parents=True, exist_ok=True)
-            selection = self.data / 'selected-campus.json'
-            temp = selection.with_suffix('.tmp')
-            payload = json.dumps({'campus_id': campus_id}, ensure_ascii=False)
-            try:
-                temp.write_text(payload, encoding='utf8')
-                try:
-                    temp.replace(selection)
-                except OSError:
-                    selection.write_text(payload, encoding='utf8')
-            finally:
-                try:
-                    if temp.exists():
-                        temp.unlink()
-                except OSError:
-                    pass
+            save_json(self.data / 'selected-campus.json', {'campus_id': campus_id})
             self.campus_id = campus_id
             self.profile = profile
             self.record_data = target
-            self.previous_state = None
+            self.previous_state = self.read_previous_state(target)
             self.state = {'phase': 'idle', 'title': '已切换校区', 'detail': profile['rules_summary'], 'progress': 0, 'passed': 0, 'metrics': None, 'logs': [], 'action': 'run', 'school': profile['school'], 'campus_id': campus_id, 'background': '电脑后台已连接'}
-            state_file = target / 'state.json'
-            if state_file.exists():
-                saved = json.loads(state_file.read_text(encoding='utf8'))
-                if matches_record(saved, profile):
-                    self.previous_state = saved
             self.load_result()
             self.load_paused_state()
             self.update(detail=profile.get('setup_message') or profile['rules_summary'])
@@ -369,8 +354,10 @@ class Bridge:
 
     def stop(self):
         self.cancel.set()
-        if self.runner and self.runner.motion:
-            self.runner.motion.stop.set()
+        runner = self.runner
+        motion = runner.motion if runner else None
+        if motion:
+            motion.stop.set()
         self.update(detail='正在停止移动并暂停原版运动。')
 
     def reverse(self, port):

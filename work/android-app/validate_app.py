@@ -166,6 +166,19 @@ class AppTests(unittest.TestCase):
   graph=store_point(APP,self.data,profile,'操场3',proof);self.assertIn('操场3',profile['checkpoints'])
   fresh=json.loads((APP/'assets/school-profile.json').read_text(encoding='utf8'));load_points(APP,self.data,fresh);self.assertEqual(fresh['checkpoints']['操场3'],proof['coordinate'])
   route,stats=graph.route(proof['origin'],proof['coordinate']);self.assertLess(stats['distance_m'],100)
+ def test_failed_calibration_save_does_not_change_current_profile(self):
+  from checkpoint_calibration import store_point
+  from campus_vision import offset_point
+  profile = json.loads((APP / 'assets/school-profile.json').read_text(encoding='utf8'))
+  origin = profile['checkpoints']['操场4']
+  proof = {'verified_name': '操场3', 'coordinate': offset_point(origin, 30, 20),
+           'origin': origin, 'spread_m': .3, 'independent_error_m': .5}
+  checkpoints = profile['checkpoints'].copy()
+  with patch('checkpoint_calibration.save_json', side_effect=OSError('写入失败')):
+   with self.assertRaisesRegex(OSError, '写入失败'):
+    store_point(APP, self.data, profile, '操场3', proof)
+  self.assertEqual(profile['checkpoints'], checkpoints)
+  self.assertFalse((self.data / 'calibrated-campus-graph.json').exists())
  def test_new_catalog_point_calibrates_without_new_record_then_finishes(self):
   events=[];r=FakeRunner(APP,self.data,lambda **v:events.append(v),threading.Event());r.m=FakeDevice(r.profile['seed_wgs84'])
   frames=[{'name':'操场4','all_passed':False,'passed':0},{'name':None,'observed_name':'操场3','reason':'unsupported_checkpoint','all_passed':False,'passed':1}]+[{'name':n,'all_passed':False,'passed':i+2} for i,n in enumerate(['操场1','操场5','西3号点'])]+[{'name':None,'all_passed':True,'passed':5}]*2

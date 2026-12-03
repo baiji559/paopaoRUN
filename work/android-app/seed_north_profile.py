@@ -1,6 +1,6 @@
 """Build North assets only after all five independent map proofs are present."""
 from pathlib import Path
-import json,sys,math
+import json,sys
 import numpy as np
 ROOT=Path(__file__).resolve().parents[2];APP=Path(__file__).parent
 sys.path[:0]=[str(APP),str(ROOT/'work/mumu')]
@@ -11,7 +11,7 @@ ASSETS=APP/'assets/campuses/shmcvc-north'
 def load(p):return json.loads(p.read_text(encoding='utf8'))
 def dump(p,d):p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
 def build():
- profile=load(ASSETS/'profile.json');catalog=load(ASSETS/'catalog.json');survey=load(ASSETS/'evidence/survey.json')
+ profile=load(ASSETS/'profile.json');catalog=load(ASSETS/'catalog.json')
  left=gcj_to_wgs({'longitude':121.32658012,'latitude':30.72039867})
  right=gcj_to_wgs({'longitude':121.32735705,'latitude':30.72060777})
  matrix=control_matrix([300.,1524.],[923.,1327.],left,right)
@@ -27,7 +27,7 @@ def build():
  nodes={'track_'+str(i):survey_point(p,[300.,1524.],left,matrix) for i,p in enumerate(vertices)}
  edges=[['track_'+str(i),'track_'+str((i+1)%len(vertices))] for i in range(len(vertices))]
  graph={'campus_id':'shmcvc-north','coordinate_system':'WGS84','nodes':nodes,'edges':edges,'source':'Manual reviewed track perimeter in user satellite image, referenced by two GCJ-02 survey pins and independent 50m scale bar. Target coordinates separately verified in original application.','source_pixel_vertices':vertices,'attribution':'User-supplied satellite image for local route review; no imagery redistributed in runtime.'}
- stage=ROOT/'temp/north-graph-validation.json';dump(stage,graph);road=RoadGraph(stage)
+ road=RoadGraph(graph)
  circumference=sum(distance(nodes[x],nodes[y]) for x,y in edges)
  if not 350<circumference<600:raise RuntimeError('Unexpected track length')
  max_gap=0.

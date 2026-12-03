@@ -1,5 +1,4 @@
 """Campus profiles and record identity. Never infer GPS from a replay image."""
-import copy
 import json
 from pathlib import Path
 
@@ -33,8 +32,9 @@ def matches_record(record, profile):
     # Missing identity belongs exclusively to legacy Jiading data.
     identity = record.get('campus_id')
     if identity is None:
-        return profile.get('campus_id', LEGACY_CAMPUS) == LEGACY_CAMPUS and record.get('school', profile['school']) == profile['school']
-    return identity == profile.get('campus_id', LEGACY_CAMPUS) and record.get('school', profile['school']) == profile['school']
+        identity = LEGACY_CAMPUS
+    return (identity == profile.get('campus_id', LEGACY_CAMPUS)
+            and record.get('school', profile['school']) == profile['school'])
 
 def record_dir(data, campus_id):
     return Path(data) if campus_id == LEGACY_CAMPUS else Path(data) / 'campuses' / campus_id

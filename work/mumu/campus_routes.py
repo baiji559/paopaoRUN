@@ -8,8 +8,8 @@ from campus_vision import east_north, offset_point
 from mumu_bridge import checked_point, distance
 
 class RoadGraph:
-    def __init__(self,path):
-        data=json.loads(Path(path).read_text(encoding='utf8'))
+    def __init__(self, source):
+        data = source if isinstance(source, dict) else json.loads(Path(source).read_text(encoding='utf8'))
         self.nodes={};self.edges=[];self.adj={}
         self.attribution=data.get('attribution','Manually reviewed local walking graph')
         if 'elements' in data:
