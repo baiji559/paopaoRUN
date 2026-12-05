@@ -1623,7 +1623,13 @@ class SetupForm : Form
             req.Timeout = 1000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             {
-                return resp.StatusCode == HttpStatusCode.OK;
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var result = new JavaScriptSerializer().DeserializeObject(sr.ReadToEnd()) as Dictionary<string, object>;
+                    return resp.StatusCode == HttpStatusCode.OK && result != null
+                        && result.ContainsKey("app") && Convert.ToString(result["app"]) == "xbud-local-bridge"
+                        && result.ContainsKey("version") && Convert.ToString(result["version"]) == Program.AppVersion;
+                }
             }
         }
         catch
@@ -1648,7 +1654,7 @@ class SetupForm : Form
         {
             ProcessStartInfo psi = new ProcessStartInfo(
                 pythonw,
-                "-B -m bridge_server --root \"" + baseDir + "\" --data \"" + dataDir + "\" --mumu \"" + mumuRoot + "\" --port 38261"
+                "-B -m bootstrap --start --root \"" + baseDir + "\" --data \"" + dataDir + "\" --mumu \"" + mumuRoot + "\" --port 38261"
             );
             psi.WorkingDirectory = appDir;
             psi.UseShellExecute = false;
@@ -2091,7 +2097,7 @@ class SetupForm : Form
 
 class Program
 {
-    public const string AppVersion = "1.3.7";
+    public const string AppVersion = "1.3.9";
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();

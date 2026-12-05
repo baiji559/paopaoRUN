@@ -1,4 +1,4 @@
-"""Package plaintext .py source modules, portable Python runtime, APKs, and Setup.exe for v1.3.7."""
+"""Package plaintext .py source modules, portable Python runtime, APKs, and Setup.exe for v1.3.9."""
 from pathlib import Path
 import hashlib
 import json
@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from apk_build import APP, APP_VERSION, OUTPUTS, READER, RUNNER_APK, TEMP, WORK, build_apk, build_root
+from apk_build import APP, APP_VERSION, OUTPUTS, READER, RUNNER_APK, TEMP, WORK, build_apk, build_root, publish_file
 
 
 def stage_python_app(out_app_dir: Path) -> list[str]:
@@ -41,7 +41,7 @@ def build() -> None:
             raise FileNotFoundError(f'缺少安装包构建依赖：{required}')
 
     OUTPUTS.mkdir(exist_ok=True)
-    TEMP.mkdir(exist_ok=True)
+    TEMP.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='installer-', dir=TEMP) as directory:
         build_installer(Path(directory), runtime_src, original_apk, csc)
 
@@ -164,10 +164,10 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
     details = json.dumps(manifest, ensure_ascii=False, indent=2)
     report.write_text(details, encoding='utf8')
     (APP / 'build').mkdir(exist_ok=True)
-    payload.replace(APP / 'build/payload.zip')
-    (assets / 'runner.apk').replace(runner_apk)
-    staged_installer.replace(dest)
-    report.replace(OUTPUTS / f'校园跑助手-v{APP_VERSION}-直装版-manifest.json')
+    publish_file(payload, APP / 'build/payload.zip')
+    publish_file(assets / 'runner.apk', runner_apk)
+    publish_file(staged_installer, dest)
+    publish_file(report, OUTPUTS / f'校园跑助手-v{APP_VERSION}-直装版-manifest.json')
     print(details)
 
 

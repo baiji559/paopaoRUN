@@ -14,5 +14,15 @@
     "work/android-app/build": true,
     "work/android-app/bin": true,
     "work/android-app/obj": true
+  },
+  "python.defaultInterpreterPath": "E:/AndroidLab/Xiaobudian/dev/campus-runner-open/runtime/python.exe",
+  "python.terminal.activateEnvironment": false,
+  "terminal.integrated.env.windows": {
+    "PYTHONUTF8": "1",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+    "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+    "PATH": "E:/AndroidLab/Xiaobudian/dev/campus-runner-open/runtime;${env:PATH}"
   }
 }

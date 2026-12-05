@@ -7,7 +7,7 @@
     <ProjectGuid>{A1B2C3D4-E5F6-4789-ABCD-137000000001}</ProjectGuid>
     <OutputType>WinExe</OutputType>
     <RootNamespace>XbudSetup</RootNamespace>
-    <AssemblyName>校园跑助手-一键部署-v1.3.7-直装版</AssemblyName>
+    <AssemblyName>校园跑助手-一键部署-v1.3.9-直装版</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>

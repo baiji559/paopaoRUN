@@ -2,40 +2,104 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "离线回归验证 (validate_release.py)",
-      "type": "shell",
-      "command": "python",
+      "label": "运行离线回归",
+      "type": "process",
+      "command": "${config:python.defaultInterpreterPath}",
       "args": [
-        "work/android-app/validate_release.py"
+        "-X",
+        "utf8",
+        "-B",
+        "${workspaceFolder}/work/android-app/validate_release.py"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONUTF8": "1",
+          "PYTHONIOENCODING": "utf-8",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+        }
       },
       "problemMatcher": []
     },
     {
-      "label": "构建 Android APK (build_app.py)",
-      "type": "shell",
-      "command": "python",
+      "label": "构建 Android APK",
+      "type": "process",
+      "command": "${config:python.defaultInterpreterPath}",
       "args": [
-        "work/android-app/build_app.py"
+        "-X",
+        "utf8",
+        "-B",
+        "${workspaceFolder}/work/android-app/build_app.py"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONUTF8": "1",
+          "PYTHONIOENCODING": "utf-8",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+        }
       },
       "problemMatcher": []
     },
     {
-      "label": "构建 Windows 一键安装包 (build_bundle.py)",
-      "type": "shell",
-      "command": "python",
+      "label": "构建本地读数组件",
+      "type": "process",
+      "command": "${config:python.defaultInterpreterPath}",
       "args": [
-        "work/android-app/build_bundle.py"
+        "-X",
+        "utf8",
+        "-B",
+        "${workspaceFolder}/work/mumu/build_ui_reader.py"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONUTF8": "1",
+          "PYTHONIOENCODING": "utf-8",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+        }
       },
       "problemMatcher": []
+    },
+    {
+      "label": "构建直装安装器",
+      "type": "process",
+      "command": "${config:python.defaultInterpreterPath}",
+      "args": [
+        "-X",
+        "utf8",
+        "-B",
+        "${workspaceFolder}/work/android-app/build_bundle.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONUTF8": "1",
+          "PYTHONIOENCODING": "utf-8",
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+          "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+        }
+      },
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
     }
   ]
 }

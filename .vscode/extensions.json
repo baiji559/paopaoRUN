@@ -2,6 +2,7 @@
   // hello word(嘻嘻)
   "recommendations": [
     "ms-python.python",
+    "ms-python.debugpy",
     "ms-python.vscode-pylance",
     "ms-dotnettools.csharp",
     "redhat.java",

@@ -1,0 +1,55 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "调试源码后台（38262）",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${config:python.defaultInterpreterPath}",
+      "program": "${workspaceFolder}/work/android-app/bridge_server.py",
+      "args": [
+        "--root",
+        "E:/AndroidLab/Xiaobudian",
+        "--data",
+        "E:/AndroidLab/Xiaobudian/dev/campus-runner-open/data",
+        "--mumu",
+        "E:/AndroidLab/Xiaobudian/MuMu",
+        "--port",
+        "38262"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "subProcess": false,
+      "env": {
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+      }
+    },
+    {
+      "name": "调试离线回归",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${config:python.defaultInterpreterPath}",
+      "program": "${workspaceFolder}/work/android-app/validate_release.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "subProcess": false,
+      "env": {
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "TMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "XBUD_BUILD_TEMP": "E:/AndroidLab/Xiaobudian/temp/campus-runner-open",
+        "PYTHONPATH": "${workspaceFolder}/work;${workspaceFolder}/work/android-app;${workspaceFolder}/work/mumu"
+      }
+    }
+  ]
+}

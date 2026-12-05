@@ -1,6 +1,6 @@
-# 校园跑助手 v1.3.7（完整源码直装版）
+# 校园跑助手 v1.3.9（完整源码直装版）
 
-本仓库为校园跑助手 `v1.3.7` 的完整开源源码工程：支持双校区路线与规则适配、MuMu 12 动态实例及 ADB 端口自动恢复、Windows 一键部署安装器与桌面「校园跑」控制面板，以及配套 Android 应用。
+本仓库为校园跑助手 `v1.3.9` 的完整开源源码工程：支持双校区路线与规则适配、MuMu 12 动态实例及 ADB 端口自动恢复、Windows 一键部署安装器与桌面「校园跑」控制面板，以及配套 Android 应用。
 
 使用教程：
 
@@ -17,10 +17,23 @@
 - **VS Code**：打开工作区 [校园跑助手-v1.3.7(open).code-workspace](校园跑助手-v1.3.7%28open%29.code-workspace) 或直接打开仓库根目录。两种方式都使用 `.vscode/` 的设置。
 - **Visual Studio**：打开解决方案 [校园跑助手-v1.3.7.sln](校园跑助手-v1.3.7.sln) 编辑与编译 Windows 安装器。首次打包请运行 `build_bundle.py`，生成解决方案所需的 `work/android-app/build/payload.zip`。
 
+## VS Code 编辑和调试
+
+打开现有工作区文件 `校园跑助手-v1.3.7(open).code-workspace`。默认解释器已配置为本机 E 盘 Python 3.12，Python 调试扩展已安装。
+
+- 按 F5，选择“调试源码后台（38262）”，可以直接在 `bridge_server.py`、`runner_engine.py`、`vision_runner.py` 等源码中设断点。调试数据位于 `E:/AndroidLab/Xiaobudian/dev/campus-runner-open/data`，后台地址为 `http://127.0.0.1:38262`。
+- 选择“调试离线回归”可以逐步调试识别和校区测试。
+- 按 Ctrl+Shift+B 构建直装安装器。任务菜单还提供单独构建 Android APK、本地读数组件和运行回归检查。
+- 成品位于本项目的 `outputs/`，构建暂存位于 E 盘。中文源码路径可直接构建。
+
+Python 业务代码以明文 `.py` 文件发布，修改后可直接调试。Android 界面源码位于 `work/android-app/src/`，Windows 界面源码位于 `work/android-app/Setup.cs`。这两个界面修改后使用构建任务生成成品。
+
+本版同步修复完整点位清单下“西3号点”与“3号点”的识别冲突。101项离线检查通过，源码后台已通过实际 debugpy 启动检查，安装载荷中的9个业务模块均为明文Python源码。
+
 ## 一键部署与使用步骤
 
 1. 确保目标电脑为 Windows 10/11（64 位）并已安装 MuMu 模拟器 12。
-2. 双击运行 `outputs/校园跑助手-一键部署-v1.3.7-直装版.exe`。
+2. 双击运行 `outputs/校园跑助手-一键部署-v1.3.9-直装版.exe`。
 3. 核对自动识别的安装目录与 MuMu 目录（或手动选择），点击「一键部署」。
 4. 部署完成后会自动安装 Android 端应用并启动桌面「校园跑」控制面板，在面板或模拟器内选择校区即可开始或暂停任务。
 

@@ -2,7 +2,7 @@
 import argparse, json, os, subprocess, sys, time, http.client, signal, winreg
 from pathlib import Path
 
-APP_VERSION = '1.3.7'
+APP_VERSION = '1.3.9'
 PORT = 38261
 
 
@@ -113,71 +113,128 @@ def command(args, timeout=60):
     return p.stdout.decode('utf8', 'replace')
 
 
-def health():
+def bridge_request(path, token=None):
+    connection = http.client.HTTPConnection('127.0.0.1', PORT, timeout=3)
     try:
-        connection = http.client.HTTPConnection('127.0.0.1', PORT, timeout=2)
-        connection.request('GET', '/health')
+        headers = {'X-Xbud-Token': token} if token else {}
+        connection.request('GET', path, headers=headers)
         response = connection.getresponse()
         result = json.loads(response.read())
+        if response.status != 200:
+            raise RuntimeError('无法核验本机后台状态。')
+        return result
+    finally:
         connection.close()
-        return result.get('app') == 'xbud-local-bridge'
+
+
+def health(expected_version=None):
+    try:
+        result = bridge_request('/health')
+        return result.get('app') == 'xbud-local-bridge' and (
+            expected_version is None or result.get('version') == expected_version
+        )
     except Exception:
         return False
 
 
+def windows_argv(line):
+    import ctypes
+    from ctypes import wintypes
+    parse = ctypes.windll.shell32.CommandLineToArgvW
+    parse.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    parse.restype = ctypes.POINTER(wintypes.LPWSTR)
+    count = ctypes.c_int()
+    argv = parse(line, ctypes.byref(count))
+    if not argv:
+        return []
+    try:
+        return [argv[i] for i in range(count.value)]
+    finally:
+        free = ctypes.windll.kernel32.LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free.restype = ctypes.c_void_p
+        free(argv)
+
+
+def bridge_process(root, data):
+    # PID files can be stale. Identify only this installation's exact service.
+    query = (
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
+        "@(Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
+        "Select-Object ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
+    )
+    rows = json.loads(command(['powershell.exe', '-NoProfile', '-Command', query]) or '[]')
+    if isinstance(rows, dict):
+        rows = [rows]
+    matches = []
+    for row in rows:
+        executable = Path(row.get('ExecutablePath') or '')
+        try:
+            relative = executable.resolve().relative_to((Path(root) / 'Runner').resolve())
+            if len(relative.parts) != 3 or relative.parts[1].lower() != 'runtime':
+                continue
+            args = windows_argv(row.get('CommandLine') or '')
+            def option(name):
+                return args[args.index(name) + 1]
+            if option('-m') != 'bridge_server' or option('--port') != str(PORT):
+                continue
+            if Path(option('--root')).resolve() != Path(root).resolve():
+                continue
+            if Path(option('--data')).resolve() != Path(data).resolve():
+                continue
+            if Path(args[0]).resolve() != executable.resolve():
+                continue
+            matches.append(int(row['ProcessId']))
+        except (ValueError, IndexError, OSError):
+            continue
+    if len(matches) != 1:
+        raise RuntimeError('旧后台进程身份无法唯一确认，请先退出旧后台后重试。')
+    return matches[0]
+
+
+def assert_bridge_idle(data):
+    config = json.loads((data / 'connection.json').read_text(encoding='utf8'))
+    state = bridge_request('/state', config['token'])
+    if state.get('phase') in ('checking', 'preparing', 'running', 'finishing') or state.get('can_select_campus') is not True:
+        raise RuntimeError('后台任务尚未空闲，请在任务结束后再升级。')
+
+
 def start_bridge(root, data, mumu_root):
+    if health(APP_VERSION):
+        return
     if health():
-        connection = http.client.HTTPConnection('127.0.0.1', PORT, timeout=3)
-        connection.request('GET', '/health')
-        version = json.loads(connection.getresponse().read()).get('version')
-        connection.close()
-        if version != APP_VERSION:
-            config = json.loads((data / 'connection.json').read_text(encoding='utf8'))
-            connection = http.client.HTTPConnection('127.0.0.1', PORT, timeout=3)
-            connection.request('GET', '/state', headers={'X-Xbud-Token': config['token']})
-            state = json.loads(connection.getresponse().read())
-            connection.close()
-            if state.get('phase') in ('checking', 'preparing', 'running', 'finishing'):
-                raise RuntimeError('请先暂停当前任务，再升级电脑后台。')
-            pid = int((data / 'bridge.pid').read_text())
-            query = "$p=Get-CimInstance Win32_Process -Filter 'ProcessId=" + str(pid) + "';$p.CommandLine"
-            line = command(['powershell.exe', '-NoProfile', '-Command', query]).strip()
-            if 'bridge_server' not in line or 'runner' not in line.lower():
-                raise RuntimeError('旧后台进程身份无法确认，请先退出旧后台。')
-            os.kill(pid, signal.SIGTERM)
-            for _ in range(20):
-                if not health():
-                    break
-                time.sleep(0.2)
-    if not health():
-        with (data / 'bridge-start.log').open('ab') as log:
-            subprocess.Popen(
-                [
-                    str(RUNTIME / 'pythonw.exe'),
-                    '-B',
-                    '-m',
-                    'bridge_server',
-                    '--root',
-                    str(root),
-                    '--data',
-                    str(data),
-                    '--mumu',
-                    str(mumu_root),
-                    '--port',
-                    str(PORT),
-                ],
-                cwd=APP,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                close_fds=True,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-            )
-        for _ in range(30):
-            if health():
-                return
-            time.sleep(0.5)
-        raise RuntimeError(f'电脑后台未能启动，请检查 {data / "error.log"}。')
+        assert_bridge_idle(data)
+        pid = bridge_process(root, data)
+        # Recheck immediately before replacing an inactive process; never stop a run.
+        assert_bridge_idle(data)
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(20):
+            if not health():
+                break
+            time.sleep(0.2)
+        if health():
+            raise RuntimeError('旧后台仍在运行，更新未完成。请退出旧后台后重试。')
+    with (data / 'bridge-start.log').open('ab') as log:
+        child = subprocess.Popen(
+            [
+                str(RUNTIME / 'pythonw.exe'), '-B', '-m', 'bridge_server',
+                '--root', str(root), '--data', str(data),
+                '--mumu', str(mumu_root), '--port', str(PORT),
+            ],
+            cwd=APP,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            close_fds=True,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    for _ in range(30):
+        if health(APP_VERSION):
+            return
+        if child.poll() is not None:
+            break
+        time.sleep(0.5)
+    raise RuntimeError(f'电脑后台未能启动到 {APP_VERSION}，请检查 {data / "bridge-start.log"}。')
 
 
 def ensure_ocr(root):
@@ -281,7 +338,7 @@ def install(root, data, mumu_root, verify=True):
     result = command([*base, 'install', '-r', APP / 'assets' / 'ui-reader.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：ui-reader.apk')
-    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.7 应用…', 95)
+    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.9 应用…', 95)
     result = command([*base, 'install', '-r', APP / 'assets' / 'runner.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：runner.apk')

@@ -96,11 +96,27 @@ def checkpoint_label(text, profile=None):
         .replace('操场l', '操场1')
         .replace('操场I', '操场1')
     )
+    address = re.sub(
+        r'下[一ー]个点(?:位)?[:：]?(?:[1-5]号点)?|(?:固定点|考核点|普通点)[:：]?',
+        '',
+        normalized,
+    )
     if profile is not None:
         approved = set(profile.get('checkpoint_catalog', {})) | set(profile.get('checkpoints', {}))
         aliases = profile.get('checkpoint_aliases', {})
-        found = {name for name in approved if name in normalized}
-        found.update(name for alias, name in aliases.items() if alias in normalized and name in approved)
+        terms = [(name, name) for name in approved]
+        terms.extend((alias, name) for alias, name in aliases.items() if name in approved)
+        found = set()
+        for term, name in terms:
+            if re.fullmatch(r'[1-5]号点', term):
+                # A numbered address must be the whole address after its heading.
+                # This excludes both the task ordinal and the suffix of 西3号点.
+                if address != normalized and address == term:
+                    found.add(name)
+            else:
+                boundary = r'(?!\d)' if term[-1:].isdigit() else ''
+                if re.search(re.escape(term) + boundary, address):
+                    found.add(name)
         if found:
             return next(iter(found)) if len(found) == 1 else None
         if profile.get('campus_id') == 'shmcvc-north':

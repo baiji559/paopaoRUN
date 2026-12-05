@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkstemp
 from xml.etree import ElementTree
 
 WORK = Path(__file__).resolve().parent
@@ -12,14 +12,29 @@ ROOT = WORK.parent
 APP = WORK / 'android-app'
 READER = WORK / 'mumu/ui-reader'
 OUTPUTS = ROOT / 'outputs'
-TEMP = ROOT / 'temp'
-APP_VERSION = '1.3.7'
+APP_VERSION = '1.3.9'
 RUNNER_APK = f'校园跑助手-v{APP_VERSION}-直装版.apk'
 READER_APK = 'MuMu-本地运动读数-v1.1.apk'
 
 
 def build_root():
     return Path(os.environ.get('XBUD_BUILD_ROOT') or r'E:\AndroidLab\Xiaobudian')
+
+
+TEMP = Path(os.environ.get('XBUD_BUILD_TEMP') or build_root() / 'temp/campus-runner-open')
+
+
+def publish_file(source, destination):
+    """Publish a completed artifact atomically on its destination volume."""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = mkstemp(prefix=destination.name + '.', suffix='.tmp', dir=destination.parent)
+    os.close(descriptor)
+    try:
+        shutil.copy2(source, temporary)
+        os.replace(temporary, destination)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def build_apk(source, output):
@@ -48,15 +63,22 @@ def build_apk(source, output):
     min_sdk = ElementTree.parse(manifest).find('uses-sdk').attrib[
         '{http://schemas.android.com/apk/res/android}minSdkVersion'
     ]
-    TEMP.mkdir(exist_ok=True)
+    TEMP.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='apk-', dir=TEMP) as temp:
         stage = Path(temp)
+        staged_source = stage / 'source'
+        staged_source.mkdir()
+        shutil.copy2(manifest, staged_source / 'AndroidManifest.xml')
+        for directory in ('src', 'res'):
+            if (source / directory).is_dir():
+                shutil.copytree(source / directory, staged_source / directory)
+        manifest = staged_source / 'AndroidManifest.xml'
         jvm = [java, '-Xmx384m', f'-Djava.io.tmpdir={stage}']
         env = {**os.environ, 'TEMP': temp, 'TMP': temp}
 
         def run(label, *args):
-            result = subprocess.run([str(arg) for arg in args], capture_output=True, cwd=source, env=env)
+            result = subprocess.run([str(arg) for arg in args], capture_output=True, cwd=staged_source, env=env)
             if result.returncode:
                 detail = (result.stdout + result.stderr).decode('utf8', 'replace')
                 raise RuntimeError(f'{label} 失败 (退出码 {result.returncode})\n{detail}')
@@ -64,8 +86,8 @@ def build_apk(source, output):
 
         link = [tools / 'aapt2.exe', 'link', '-o', stage / 'base.apk', '-I', android,
                 '--manifest', manifest]
-        sources = sorted((source / 'src').rglob('*.java'))
-        if (source / 'res').is_dir():
+        sources = sorted((staged_source / 'src').rglob('*.java'))
+        if (staged_source / 'res').is_dir():
             resources = stage / 'resources.zip'
             generated = stage / 'generated'
             run('resources', tools / 'aapt2.exe', 'compile', '--dir', 'res', '-o', resources)
@@ -99,5 +121,5 @@ def build_apk(source, output):
         run('sign', *signer, 'sign', '--key', sign_key, '--cert', sign_cert,
             '--v4-signing-enabled', 'false', '--out', signed, aligned)
         run('verify', *signer, 'verify', signed)
-        signed.replace(output)
+        publish_file(signed, output)
     print(output)

@@ -3,12 +3,14 @@ import argparse, json, os, secrets, subprocess, sys, threading, time, traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+APP = Path(__file__).resolve().parent
+if str(APP) not in sys.path:
+    sys.path.insert(0, str(APP))
 from campus_profiles import registry, load_profile, record_dir, selected_campus, matches_record
 
-APP_VERSION = '1.3.7'
+APP_VERSION = '1.3.9'
 
 
-APP = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--root', default=r'E:\AndroidLab\Xiaobudian')
 parser.add_argument('--data', required=True)
@@ -17,7 +19,7 @@ parser.add_argument('--port', type=int, default=38261)
 
 
 class Bridge:
-    def __init__(self, root, data, app=APP, mumu_root=None):
+    def __init__(self, root, data, app=APP, mumu_root=None, port=38261):
         self.root = Path(root)
         self.data = Path(data)
         self.app = Path(app)
@@ -50,7 +52,7 @@ class Bridge:
         if str(self.app) not in sys.path:
             sys.path.insert(0, str(self.app))
         from mumu_bridge import MuMu
-        self.port = 38261
+        self.port = port
         self.m = MuMu(mumu_root=self.mumu_root)
         self.lock = threading.RLock()
         self.thread = None
@@ -63,7 +65,7 @@ class Bridge:
             self.token = json.loads(config.read_text(encoding='utf8'))['token']
         else:
             self.token = secrets.token_hex(24)
-            config.write_text(json.dumps({'token': self.token, 'port': 38261}), encoding='utf8')
+            config.write_text(json.dumps({'token': self.token, 'port': self.port}), encoding='utf8')
         self.campus_id = selected_campus(self.app, self.data)
         self.profile = load_profile(self.app, self.campus_id)
         self.record_data = record_dir(self.data, self.campus_id)
@@ -432,8 +434,7 @@ def make_handler(bridge):
 
 def main():
     args = parser.parse_args()
-    bridge = Bridge(args.root, args.data, mumu_root=args.mumu)
-    bridge.port = args.port
+    bridge = Bridge(args.root, args.data, mumu_root=args.mumu, port=args.port)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(bridge))
     (Path(args.data) / 'bridge.pid').write_text(str(os.getpid()))
 
