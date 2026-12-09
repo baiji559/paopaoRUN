@@ -5,6 +5,38 @@ from PIL import Image, ImageOps
 from campus_vision import components, passed_markers
 
 
+def ad_close_button(image):
+    """Find the grey X of the observed startup-ad overlay near the screen edge."""
+    scale = image.width / 900
+    frame = image.convert('RGB').resize((900, round(image.height / scale)))
+    pixels = np.asarray(frame, dtype=np.float32)
+    grey = pixels.mean(axis=2)
+    left, top = 810, round(frame.height * .08)
+    region = grey[top:round(frame.height * .85), left:894]
+    size = 13
+    if min(region.shape) < size:
+        return None
+    y, x = np.mgrid[:size, :size]
+    diagonal = (x == y) | (x + y == size - 1)
+    template = diagonal.astype(np.float32)
+    template -= template.mean()
+    template /= np.linalg.norm(template)
+    windows = np.lib.stride_tricks.sliding_window_view(region, (size, size))
+    mean = windows.mean(axis=(-1, -2))
+    variance = np.maximum((windows * windows).mean(axis=(-1, -2)) - mean * mean, 0)
+    score = np.einsum('ijxy,xy->ij', windows, template) / (np.sqrt(variance) * size + 1e-6)
+    bright = windows[..., diagonal].mean(axis=-1)
+    dark = windows[..., ~diagonal].mean(axis=-1)
+    score[(bright < 80) | (dark > 100) | (bright - dark < 40)] = -1
+    row, column = np.unravel_index(np.argmax(score), score.shape)
+    if score[row, column] < .60:
+        return None
+    glyph = pixels[top + row:top + row + size, left + column:left + column + size][diagonal]
+    if np.ptp(glyph, axis=1).mean() > 12:
+        return None
+    return ((left + column + size // 2) * scale, (top + row + size // 2) * scale)
+
+
 def target_pin(image):
     a = np.asarray(image.convert('RGB'))
     h, w = a.shape[:2]
@@ -152,6 +184,15 @@ def info_windows(image):
         ww = r - l
         hh = b - t
         if 35 * scale <= ww <= 440 * scale and 38 * scale <= hh <= 170 * scale and area > 1000 * scale * scale and area / (ww * hh) > .45:
+            patch = a[t:b, l:r].astype(np.int16)
+            dark_pixels = patch[np.max(patch, axis=2) < 105]
+            # Target labels have a neutral, uniform dark background. Video-ad
+            # thumbnails can form a similar outline but contain coloured pixels.
+            if np.mean(np.ptp(dark_pixels, axis=1) < 12) < .85:
+                continue
+            _, counts = np.unique(dark_pixels, axis=0, return_counts=True)
+            if counts.max() / len(dark_pixels) < .5:
+                continue
             found.append(bounds)
     return found
 
@@ -254,7 +295,7 @@ def read_info_window(image, ocr, profile, folder, passed, windows=None):
 
 def read_checkpoint(image, ocr, profile, folder):
     pin = target_pin(image)
-    passed = len(passed_markers(image))
+    passed = min(len(passed_markers(image)), profile.get('required_checkpoints', 5))
     if pin is None:
         windows = info_windows(image)
         window = read_info_window(image, ocr, profile, folder, passed, windows)

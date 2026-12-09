@@ -1,4 +1,4 @@
-"""Package plaintext .py source modules, portable Python runtime, APKs, and Setup.exe for v1.3.9."""
+"""Package plaintext .py source modules, portable Python runtime, APKs, and Setup.exe for v1.3.13."""
 from pathlib import Path
 import hashlib
 import json

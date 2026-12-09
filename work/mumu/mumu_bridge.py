@@ -101,9 +101,27 @@ def _parse_mumu_instances(raw_text):
     return parsed
 
 
+def android_users(text):
+    return [
+        {'user_id': int(user), 'serial': int(serial)}
+        for user, serial in re.findall(r'UserInfo\{(\d+):[^\r\n]*?\}\s+serialNo=(\d+)', text)
+    ]
+
+
+def has_running_record(device):
+    text = device.adb('shell', 'dumpsys', 'activity', 'activities').decode('utf8', 'replace')
+    user = getattr(device, 'android_user', 0)
+    pattern = rf'ActivityRecord[^\r\n]*\bu{user}\s+run\.xbud\.android/[^\s}}]*RunAdvancedActivity\b'
+    # Older activity dumps omit the user and braces.
+    legacy = r'ActivityRecord\s+run\.xbud\.android/[^\s]*RunAdvancedActivity\b'
+    return bool(re.search(pattern, text) or (user == 0 and re.search(legacy, text)))
+
+
 class MuMu:
     def __init__(self, vm=0, serial='127.0.0.1:16384', mumu_root=None):
         self.vm=vm; self.serial=serial
+        self.android_user = 0
+        self.user_serial = 0
         base = Path(mumu_root or os.environ.get('XBUD_MUMU_ROOT') or str(ROOT / 'MuMu'))
         self.mumu_root = base
         nx_adb = base / 'nx_main/adb.exe'
@@ -120,7 +138,45 @@ class MuMu:
         return p.stdout
 
     def adb(self, *args, timeout=15):
-        return self._run([self.adb_exe,'-s',self.serial,*args], timeout)
+        args = list(args)
+        launch = args[:3] == ['shell', 'am', 'start'] and any(
+            str(value).startswith('run.xbud.android/') for value in args
+        )
+        reader = args[:3] == ['shell', 'am', 'instrument'] and 'local.xbud.uireader/.Reader' in args
+        package = args[:3] in (['shell', 'pm', 'path'], ['shell', 'pm', 'grant']) and any(
+            value in ('run.xbud.android', 'local.xbud.uireader') for value in args[3:]
+        )
+        if (launch or reader or package) and '--user' not in args:
+            args[3:3] = ['--user', str(self.android_user)]
+        return self._run([self.adb_exe, '-s', self.serial, *args], timeout)
+
+    def app_instances(self):
+        self.ensure_connected()
+        text = self.adb('shell', 'dumpsys', 'user').decode('utf8', 'replace')
+        instances = []
+        for user in android_users(text):
+            user_id = str(user['user_id'])
+            try:
+                activity = self.adb(
+                    'shell', 'cmd', 'package', 'resolve-activity', '--brief', '--components',
+                    '--user', user_id, '-a', 'android.intent.action.MAIN',
+                    '-c', 'android.intent.category.LAUNCHER', '-p', 'run.xbud.android',
+                ).decode('utf8', 'replace')
+            except RuntimeError:
+                continue
+            if not re.search(r'^run\.xbud\.android/\S+', activity, re.MULTILINE):
+                continue
+            label = '小步点（主版）' if user['user_id'] == 0 else f"小步点（分身 · 编号 {user['serial']}）"
+            instances.append({**user, 'name': label})
+        return sorted(instances, key=lambda item: (item['user_id'] != 0, item['serial']))
+
+    def resolve_instance(self, serial):
+        if type(serial) is not int or serial < 0:
+            raise ValueError('小步点实例编号无效，请重新选择。')
+        instance = next((item for item in self.app_instances() if item['serial'] == serial), None)
+        if instance is None:
+            raise ValueError('所选小步点已移除或不可用，请重新选择。')
+        return instance
 
     def _mumu_instances(self):
         if not self.cli_exe.exists():
@@ -257,8 +313,12 @@ class MuMu:
             for key in ('topResumedActivity=', 'mResumedActivity:', 'ResumedActivity:'):
                 for line in txt.splitlines():
                     if key in line:
-                        match=re.search(r'\bu\d+\s+(\S+)',line)
-                        if match:return match.group(1)
+                        match=re.search(r'\bu(\d+)\s+(\S+)',line)
+                        if match:
+                            user, component = int(match[1]), match[2]
+                            if component.startswith('run.xbud.android/') and user != self.android_user:
+                                return f'other-user-{user}/' + component
+                            return component
             if attempt<2:time.sleep(.3)
         raise RuntimeError('Cannot determine foreground activity after three checks.')
 

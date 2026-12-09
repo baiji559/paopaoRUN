@@ -8,7 +8,7 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 from campus_profiles import registry, load_profile, record_dir, selected_campus, matches_record
 
-APP_VERSION = '1.3.9'
+APP_VERSION = '1.3.13'
 
 
 parser = argparse.ArgumentParser()
@@ -66,9 +66,20 @@ class Bridge:
         else:
             self.token = secrets.token_hex(24)
             config.write_text(json.dumps({'token': self.token, 'port': self.port}), encoding='utf8')
-        self.campus_id = selected_campus(self.app, self.data)
+        choice_file = self.data / 'selected-instance.json'
+        choice = json.loads(choice_file.read_text(encoding='utf8')) if choice_file.exists() else {}
+        self.instance_serial = choice.get('serial', 0)
+        if type(self.instance_serial) is not int or self.instance_serial < 0:
+            raise ValueError('保存的小步点实例编号无效，请重新配置。')
+        self.instance_name = choice.get('name', '小步点（主版）')
+        self.m.android_user = choice.get('user_id', 0)
+        self.m.user_serial = self.instance_serial
+        self.instance_data = self.data if self.instance_serial == 0 else self.data / 'instances' / str(self.instance_serial)
+        self.instance_data.mkdir(parents=True, exist_ok=True)
+        self.campus_id = selected_campus(self.app, self.instance_data)
         self.profile = load_profile(self.app, self.campus_id)
-        self.record_data = record_dir(self.data, self.campus_id)
+        self.record_data = record_dir(self.instance_data, self.campus_id)
+        self.profile['instance_serial'] = self.instance_serial
         self.record_data.mkdir(parents=True, exist_ok=True)
         self.state = {
             'phase': 'idle',
@@ -97,10 +108,24 @@ class Bridge:
         return None
 
     def load_paused_state(self):
-        # Startup writes state in load_result, so the prior snapshot is captured before it.
+        if (self.record_data / 'pending-result.json').exists():
+            return
         saved = self.previous_state
-        if saved and matches_record(saved, self.profile) and saved.get('phase') in ('error', 'paused') and saved.get('action') == 'open-app' and not (self.record_data / 'pending-result.json').exists():
-            self.update(**saved)
+        if saved and matches_record(saved, self.profile) and saved.get('phase') in ('error', 'paused') and saved.get('action') == 'open-app':
+            self.update(**{**saved, 'passed': min(saved.get('passed', 0), self.profile['required_checkpoints'])})
+            return
+        context = self.record_data / 'active-run.json'
+        try:
+            record = json.loads(context.read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            return
+        if not matches_record(record, self.profile) or record.get('date') != datetime.now().date().isoformat() or not record.get('metrics'):
+            return
+        # A check or interrupted update may have replaced state.json. Keep the
+        # independent continuation context; resume still checks the native app.
+        self.update(phase='paused', title='上次记录已保留', detail='可以继续当前记录，开始前会核对原程序中的暂停进度。',
+                    metrics=record['metrics'], passed=min(record.get('passed', 0), self.profile['required_checkpoints']),
+                    action='open-app', resume_allowed=True)
 
     def load_result(self):
         pending = self.record_data / 'pending-result.json'
@@ -146,7 +171,7 @@ class Bridge:
     def update(self, **values):
         with self.lock:
             self.state.update(values)
-            self.state.update(campus_id=self.campus_id, school=self.profile['school'])
+            self.state.update(campus_id=self.campus_id, school=self.profile['school'], instance_serial=self.instance_serial)
             if self.state.get('phase') in ('paused', 'error') and self.state.get('action') == 'open-app':
                 self.previous_state = json.loads(json.dumps(self.state))
             if values.get('detail'):
@@ -160,6 +185,7 @@ class Bridge:
             value['campuses'] = [{'id':e['id'], 'name':e['name'], 'ready':load_profile(self.app,e['id'])['route_ready']} for e in registry(self.app)['campuses']]
             if not self.profile['route_ready'] and value.get('phase') in ('idle','ready'):
                 value.update(phase='setup_required', title='北校区路线待校准', detail=self.profile['setup_message'], progress=0)
+            value.update(instance_serial=self.instance_serial, instance_name=self.instance_name, can_select_instance=not bool(self.thread and self.thread.is_alive()))
             value['can_resume'] = self.can_resume()
             value['can_rerun'] = self.state.get('phase') in ('completed', 'needs_review') and not (self.thread and self.thread.is_alive())
             return value
@@ -179,6 +205,9 @@ class Bridge:
             raise RuntimeError(f'未找到 MuMu 模拟器（当前路径：{self.mumu_root}），请重新运行一键部署程序选择 MuMu 目录。')
         self.m.ensure_connected()
         self.m.adb('get-state')
+        instance = self.m.resolve_instance(self.instance_serial)
+        self.m.android_user = instance['user_id']
+        self.m.user_serial = instance['serial']
         for pkg, asset in [('run.xbud.android', 'xiaobudian.apk'), ('local.xbud.uireader', 'ui-reader.apk')]:
             installed = self.m.adb('shell', 'pm', 'path', pkg).decode('utf8', 'replace').startswith('package:')
             needs_update = not installed
@@ -187,7 +216,14 @@ class Bridge:
                 needs_update = 'versionCode=2 ' not in info
             if needs_update:
                 self.update(detail='正在安装 ' + ('小步点原版' if pkg.startswith('run.') else '本地读数组件') + '。')
-                result = self.m.adb('install', '-r', str(self.app / 'assets' / asset), timeout=120).decode('utf8', 'replace')
+                if self.instance_serial != 0 and pkg == 'run.xbud.android':
+                    raise RuntimeError('所选分身未安装小步点，请重新选择。')
+                if pkg == 'local.xbud.uireader':
+                    result = self.m.adb('shell', 'cmd', 'package', 'install-existing', '--user', str(self.m.android_user), pkg).decode('utf8', 'replace')
+                    installed = self.m.adb('shell', 'pm', 'path', pkg).decode('utf8', 'replace').startswith('package:')
+                    if installed and 'versionCode=2 ' in self.m.adb('shell', 'dumpsys', 'package', pkg).decode('utf8', 'replace'):
+                        continue
+                result = self.m.adb('install', '--user', str(self.m.android_user), '-r', str(self.app / 'assets' / asset), timeout=120).decode('utf8', 'replace')
                 if 'Success' not in result:
                     raise RuntimeError('安装失败：' + result[-300:])
         from mumu_bridge import RUN_PERMISSIONS
@@ -206,6 +242,7 @@ class Bridge:
             return self._check()
 
     def _check(self):
+        from mumu_bridge import has_running_record
         if self.thread and self.thread.is_alive():
             return False
 
@@ -214,7 +251,7 @@ class Bridge:
                 self.update(phase='checking', title='正在准备环境', detail='检查运行时、MuMu 和小步点组件。', progress=15)
                 env = self.environment()
                 self.update(environment=env, phase='ready', title='环境已就绪', detail='可以在 MuMu 内开始任务。', progress=100, action='run')
-                if self.previous_state and 'RunAdvancedActivity' not in self.m.adb('shell', 'dumpsys', 'activity', 'activities').decode('utf8', 'replace'):
+                if self.previous_state and not has_running_record(self.m):
                     self.previous_state = None
                 self.load_result()
                 self.load_paused_state()
@@ -225,11 +262,16 @@ class Bridge:
         self.thread.start()
         return True
 
-    def start(self, force=False, resume=False, automatic=False, new_attempt=False):
+    def start(self, force=False, resume=False, automatic=False, new_attempt=False, instance_serial=None):
         with self.lock:
+            if self.thread and self.thread.is_alive():
+                return {'started': False, 'reason': 'busy'}
+            if instance_serial is not None:
+                self.select_instance(instance_serial)
             return self._start(force, resume, automatic, new_attempt)
 
     def _start(self, force=False, resume=False, automatic=False, new_attempt=False):
+        from mumu_bridge import has_running_record
         if self.thread and self.thread.is_alive():
             return {'started': False, 'reason': 'busy'}
         if not self.profile['route_ready']:
@@ -239,7 +281,7 @@ class Bridge:
             if resume or automatic or not new_attempt:
                 self.load_result()
                 return {'started': False, 'reason': 'pending_result'}
-            if 'RunAdvancedActivity' in self.m.adb('shell', 'dumpsys', 'activity', 'activities').decode('utf8', 'replace'):
+            if has_running_record(self.m):
                 self.update(phase='needs_review', title='原版仍有运动记录', detail='请先在小步点处理原记录，再点击再跑一次。', action='open-app')
                 return {'started': False, 'reason': 'existing_record'}
             self.archive_pending()
@@ -276,8 +318,7 @@ class Bridge:
                 )
                 env = self.environment()
                 self.update(environment=env)
-                self.runner = Runner(self.app, self.record_data, self.update, self.cancel, self.campus_id)
-                self.runner.m = self.m
+                self.runner = Runner(self.app, self.record_data, self.update, self.cancel, self.campus_id, mumu=self.m)
                 self.runner.resume_state = saved
                 self.runner.run()
             except InterruptedError:
@@ -322,8 +363,41 @@ class Bridge:
         self.previous_state = None
         self.update(phase='ready', title='准备另一次运行', detail='旧记录待核对信息已保留，开始单独的新记录。', metrics=None, passed=0, action='run', unverified_record_archive=str(folder))
 
-    def select_campus(self, campus_id):
+    def select_instance(self, serial):
         from mumu_bridge import save_json
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                raise ValueError('任务或检查正在进行，请暂停后切换小步点。')
+            instance = self.m.resolve_instance(serial)
+            if serial == self.instance_serial:
+                self.m.android_user = instance['user_id']
+                self.m.user_serial = serial
+                return self.snapshot()
+            target = self.data if serial == 0 else self.data / 'instances' / str(serial)
+            target.mkdir(parents=True, exist_ok=True)
+            campus_id = selected_campus(self.app, target) if (target / 'selected-campus.json').exists() else self.campus_id
+            profile = load_profile(self.app, campus_id)
+            profile['instance_serial'] = serial
+            save_json(self.data / 'selected-instance.json', instance)
+            self.instance_serial = serial
+            self.instance_name = instance['name']
+            self.m.android_user = instance['user_id']
+            self.m.user_serial = serial
+            self.instance_data = target
+            self.campus_id, self.profile = campus_id, profile
+            self.record_data = record_dir(target, campus_id)
+            self.record_data.mkdir(parents=True, exist_ok=True)
+            self.previous_state = self.read_previous_state(self.record_data)
+            self.state = {'phase': 'ready', 'title': '已选择小步点', 'detail': self.instance_name,
+                          'progress': 0, 'passed': 0, 'metrics': None, 'logs': [], 'action': 'run',
+                          'school': profile['school'], 'campus_id': campus_id, 'background': '电脑后台已连接'}
+            self.load_result()
+            self.load_paused_state()
+            self.update(detail=self.instance_name)
+            return self.snapshot()
+
+    def select_campus(self, campus_id):
+        from mumu_bridge import save_json, has_running_record
 
         with self.lock:
             profile = load_profile(self.app, campus_id)
@@ -332,20 +406,21 @@ class Bridge:
             if campus_id == self.campus_id:
                 return self.snapshot()
             # Protect paused runs even when their school is not currently selected.
-            records = [self.data / 'active-run.json', *self.data.glob('campuses/*/active-run.json')]
+            records = [self.instance_data / 'active-run.json', *self.instance_data.glob('campuses/*/active-run.json')]
             try:
-                activity = self.m.adb('shell', 'dumpsys', 'activity', 'activities').decode('utf8', 'replace')
+                running = has_running_record(self.m)
             except Exception:
                 if any(p.exists() for p in records):
                     raise ValueError('无法核对原记录，请连接 MuMu 并处理原记录后切换校区。')
-                activity = ''
-            if 'RunAdvancedActivity' in activity:
+                running = False
+            if running:
                 raise ValueError('小步点仍有运动记录，请先处理原记录，再切换校区。')
-            target = record_dir(self.data, campus_id)
+            target = record_dir(self.instance_data, campus_id)
             target.mkdir(parents=True, exist_ok=True)
-            save_json(self.data / 'selected-campus.json', {'campus_id': campus_id})
+            save_json(self.instance_data / 'selected-campus.json', {'campus_id': campus_id})
             self.campus_id = campus_id
             self.profile = profile
+            self.profile['instance_serial'] = self.instance_serial
             self.record_data = target
             self.previous_state = self.read_previous_state(target)
             self.state = {'phase': 'idle', 'title': '已切换校区', 'detail': profile['rules_summary'], 'progress': 0, 'passed': 0, 'metrics': None, 'logs': [], 'action': 'run', 'school': profile['school'], 'campus_id': campus_id, 'background': '电脑后台已连接'}
@@ -396,7 +471,9 @@ def make_handler(bridge):
             if not self.authorized():
                 self.send(401, {'error': '连接凭据无效，请重新运行环境配置。'})
                 return
-            if self.path == '/state':
+            if self.path == '/instances':
+                self.send(200, {'instances': bridge.m.app_instances(), 'selected_serial': bridge.instance_serial})
+            elif self.path == '/state':
                 self.send(200, bridge.snapshot())
             else:
                 self.send(404, {'error': 'Not found'})
@@ -410,12 +487,15 @@ def make_handler(bridge):
                 if not 0 <= size <= 8192:
                     raise ValueError('Request too large')
                 data = json.loads(self.rfile.read(size) or b'{}')
-                if self.path == '/check':
+                selection = {'instance_serial': data['instance_serial']} if 'instance_serial' in data else {}
+                if self.path == '/instance':
+                    self.send(200, bridge.select_instance(data.get('instance_serial')))
+                elif self.path == '/check':
                     self.send(200, {'checking': bridge.check()})
                 elif self.path == '/start':
-                    self.send(200, bridge.start(force=data.get('force') is True, automatic=data.get('automatic') is True, new_attempt=data.get('new_attempt') is True))
+                    self.send(200, bridge.start(force=data.get('force') is True, automatic=data.get('automatic') is True, new_attempt=data.get('new_attempt') is True, **selection))
                 elif self.path == '/resume':
-                    self.send(200, bridge.start(resume=True))
+                    self.send(200, bridge.start(resume=True, **selection))
                 elif self.path == '/stop':
                     bridge.stop()
                     self.send(200, {'stopping': True})

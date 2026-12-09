@@ -354,7 +354,7 @@ class AppTests(unittest.TestCase):
  def test_cancelled_resume_remains_resumable_without_new_record(self):
   b=Bridge(ROOT,self.data,APP);b.update(phase='paused',action='open-app',metrics={'distance_km':.3,'elapsed':'00:01:50'},passed=2)
   class CancelledRunner:
-   def __init__(self,*args):self.start_requested=False;self.motion=None;self.resume_state=None
+   def __init__(self,*args,**kwargs):self.start_requested=False;self.motion=None;self.resume_state=None
    def run(self):raise InterruptedError('停止恢复')
   with patch.object(b,'environment',return_value={'python':True}),patch.object(runner_engine,'Runner',CancelledRunner):
    self.assertTrue(b.start(resume=True)['started']);b.thread.join(timeout=5)
@@ -375,7 +375,7 @@ class AppTests(unittest.TestCase):
   self.assertFalse(b.snapshot()['can_resume']);self.assertEqual(b.start(resume=True)['reason'],'pending_result');self.assertIsNone(b.thread)
  def test_environment_check_keeps_latest_paused_progress_after_running(self):
   b=Bridge(ROOT,self.data,APP);b.update(phase='paused',title='任务暂停',detail='可继续',action='open-app',metrics={'distance_km':.5,'elapsed':'00:02:40'},passed=3)
-  with patch.object(b,'environment',return_value={'python':True}),patch.object(b.m,'adb',return_value=b'ActivityRecord RunAdvancedActivity'):
+  with patch.object(b,'environment',return_value={'python':True}),patch.object(b.m,'adb',return_value=b'ActivityRecord{abc u0 run.xbud.android/.mvp.ui.sport.run.RunAdvancedActivity t1}'):
    b.check();b.thread.join(timeout=5)
   state=b.snapshot();self.assertEqual(state['passed'],3);self.assertEqual(state['metrics']['distance_km'],.5);self.assertTrue(state['can_resume'])
  def test_resume_endpoint_only_requests_existing_record(self):
@@ -388,7 +388,7 @@ class AppTests(unittest.TestCase):
  def test_same_day_manual_runs_are_not_limited_to_one(self):
   result={'date':datetime.now().date().isoformat(),'metrics':{},'count_before':3,'count_after':4};(self.data/'last-result.json').write_text(json.dumps(result));b=Bridge(ROOT,self.data,APP);calls=[]
   class DryRunner:
-   def __init__(self,*args):self.start_requested=False;self.motion=None;self.resume_state=None
+   def __init__(self,*args,**kwargs):self.start_requested=False;self.motion=None;self.resume_state=None
    def run(self):calls.append(1)
   with patch.object(b,'environment',return_value={'python':True}),patch.object(runner_engine,'Runner',DryRunner):
    for _ in range(4):self.assertTrue(b.start()['started']);b.thread.join(timeout=5)
@@ -397,14 +397,14 @@ class AppTests(unittest.TestCase):
   pending={'date':datetime.now().date().isoformat(),'metrics':{'distance_km':1.13},'status':'awaiting_save_confirmation'};text=json.dumps(pending);(self.data/'pending-result.json').write_text(text);(self.data/'active-run.json').write_text('{"before_count":4}')
   b=Bridge(ROOT,self.data,APP)
   class DryRunner:
-   def __init__(self,*args):self.start_requested=False;self.motion=None;self.resume_state=None
+   def __init__(self,*args,**kwargs):self.start_requested=False;self.motion=None;self.resume_state=None
    def run(self):pass
   with patch.object(b.m,'adb',return_value=b'ActivityRecord MainActivity'),patch.object(b,'environment',return_value={'python':True}),patch.object(runner_engine,'Runner',DryRunner):
    self.assertTrue(b.start(new_attempt=True)['started']);b.thread.join(timeout=5)
   folders=list((self.data/'unverified-runs').iterdir());self.assertEqual(len(folders),1);self.assertEqual((folders[0]/'pending-result.json').read_text(),text);self.assertEqual(json.loads((folders[0]/'active-run.json').read_text())['before_count'],4);self.assertFalse((self.data/'pending-result.json').exists());self.assertFalse((self.data/'last-result.json').exists());self.assertTrue(json.loads((folders[0]/'review.json').read_text())['not_marked_as_successful'])
  def test_repeat_with_unfinished_original_does_not_archive_or_start(self):
   (self.data/'pending-result.json').write_text('{}');b=Bridge(ROOT,self.data,APP)
-  with patch.object(b.m,'adb',return_value=b'ActivityRecord RunAdvancedActivity'):
+  with patch.object(b.m,'adb',return_value=b'ActivityRecord{abc u0 run.xbud.android/.mvp.ui.sport.run.RunAdvancedActivity t1}'):
    self.assertEqual(b.start(new_attempt=True)['reason'],'existing_record')
   self.assertTrue((self.data/'pending-result.json').exists());self.assertFalse((self.data/'unverified-runs').exists());self.assertIsNone(b.thread)
  def test_automatic_open_cannot_archive_pending_record(self):
@@ -549,7 +549,7 @@ class AppTests(unittest.TestCase):
   self.assertTrue(r.m.perm_done);self.assertEqual(r.m.stage,'active')
   if r.ocr:r.ocr.close()
   r_fail=Runner(APP,self.data,lambda **v:events.append(v),threading.Event());r_fail.m=PermDevice(fail_prep=True);r_fail.wait=lambda s:None
-  with patch.object(runner_engine.time,'monotonic',side_effect=[0,0,0,1,2,3,4,5,6,7,8]):
+  with patch.object(runner_engine.time,'monotonic',side_effect=range(0,200,5)):
    with self.assertRaisesRegex(RuntimeError,'无法打开运动准备页.*720×1280'):r_fail.prepare()
  def test_prepare_clicks_exact_ids_dialog_sport_run_and_tablet_window_bounds(self):
   from runner_engine import PREP

@@ -6,6 +6,7 @@ import validate_campuses as new
 import validate_app as old
 import validate_checkpoint_labels as labels
 import validate_plaintext as plaintext
+import validate_instances as instances
 ROOT=Path(__file__).resolve().parents[2]
 UNAVAILABLE_IMAGE_TESTS={
  'test_current_failure_crop_and_new_west_one_frame','test_recorded_new_field_three_is_read_as_official_unlearned_point',
@@ -17,11 +18,11 @@ def main():
  (ROOT/'outputs').mkdir(exist_ok=True);(ROOT/'temp').mkdir(exist_ok=True)
  loader=unittest.TestLoader()
  names=[n for n in loader.getTestCaseNames(old.AppTests) if n not in UNAVAILABLE_IMAGE_TESTS]
- suite=unittest.TestSuite([loader.loadTestsFromModule(new),loader.loadTestsFromModule(labels),loader.loadTestsFromModule(plaintext),*(old.AppTests(n) for n in names)])
- with (ROOT/'temp/validation-v1.3.9.txt').open('w',encoding='utf8') as log:
+ suite=unittest.TestSuite([loader.loadTestsFromModule(new),loader.loadTestsFromModule(labels),loader.loadTestsFromModule(plaintext),loader.loadTestsFromModule(instances),*(old.AppTests(n) for n in names)])
+ with (ROOT/'temp/validation-v1.3.13.txt').open('w',encoding='utf8') as log:
   result=unittest.TextTestRunner(stream=log,verbosity=2).run(suite)
   report={'executed':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),'skipped':len(result.skipped),'unavailable_historical_image_tests':sorted(UNAVAILABLE_IMAGE_TESTS),'live_run_performed':False}
-  (ROOT/'temp/validation-v1.3.9.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
+  (ROOT/'temp/validation-v1.3.13.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
  print(json.dumps(report,ensure_ascii=False))
  for test,trace in result.failures+result.errors:print(test,trace)
  return 0 if result.wasSuccessful() else 1

@@ -65,7 +65,7 @@ class CampusTests(unittest.TestCase):
   self.assertNotIn('嘉定校区记录',''.join(b.snapshot()['logs']))
  def test_switch_blocked_by_active_original_record(self):
   b=self.bridge()
-  with patch.object(b.m,'adb',return_value=b'ActivityRecord RunAdvancedActivity'):
+  with patch.object(b.m,'adb',return_value=b'ActivityRecord{abc u0 run.xbud.android/.mvp.ui.sport.run.RunAdvancedActivity t1}'):
    with self.assertRaisesRegex(ValueError,'仍有运动记录'):b.select_campus('shgs-jiading')
   self.assertEqual(b.campus_id,'shmcvc-north');self.assertFalse((self.data/'selected-campus.json').exists())
  def test_switch_does_not_restore_yesterdays_paused_state(self):

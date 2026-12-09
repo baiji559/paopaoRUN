@@ -108,6 +108,11 @@ def passed_markers(image):
         x=(left+right-1)/2;y=(top+bottom-1)/2
         patch=a[max(0,int(y-22*scale)):min(height,int(y+32*scale)),max(0,int(x-26*scale)):min(width,int(x+26*scale))]
         if np.mean(np.min(patch,axis=2)>235)<.35:continue
+        angles=np.linspace(0,2*math.pi,48,endpoint=False)
+        ring_x=np.clip(np.rint(x+17*scale*np.cos(angles)).astype(int),0,width-1)
+        ring_y=np.clip(np.rint(y+17*scale*np.sin(angles)).astype(int),0,height-1)
+        # The tick must sit inside the white head of a drop pin.
+        if np.mean(np.min(a[ring_y,ring_x],axis=1)>235)<.75:continue
         result.append({'x':x,'y':y+31*scale,'bounds':bounds})
     return result
 

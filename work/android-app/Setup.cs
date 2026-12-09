@@ -2097,7 +2097,7 @@ class SetupForm : Form
 
 class Program
 {
-    public const string AppVersion = "1.3.9";
+    public const string AppVersion = "1.3.13";
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();

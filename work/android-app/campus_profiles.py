@@ -33,7 +33,8 @@ def matches_record(record, profile):
     identity = record.get('campus_id')
     if identity is None:
         identity = LEGACY_CAMPUS
-    return (identity == profile.get('campus_id', LEGACY_CAMPUS)
+    return (record.get('instance_serial', 0) == profile.get('instance_serial', 0)
+            and identity == profile.get('campus_id', LEGACY_CAMPUS)
             and record.get('school', profile['school']) == profile['school'])
 
 def record_dir(data, campus_id):

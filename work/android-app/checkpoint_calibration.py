@@ -62,7 +62,7 @@ def store_point(app, data, profile, name, proof):
     graph.route(proof['origin'], point, max_snap=profile.get('max_road_snap_m', 35))
 
     path = Path(data) / 'calibrated-checkpoints.json'
-    saved = {'campus_id': profile.get('campus_id', 'shgs-jiading'), 'school': profile['school'], 'app_version': profile['version'], 'points': {}}
+    saved = {'instance_serial': profile.get('instance_serial', 0), 'campus_id': profile.get('campus_id', 'shgs-jiading'), 'school': profile['school'], 'app_version': profile['version'], 'points': {}}
     if path.exists():
         old = json.loads(path.read_text(encoding='utf8'))
         if matches_record(old, profile) and old.get('app_version') == saved['app_version']:

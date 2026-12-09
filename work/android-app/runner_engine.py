@@ -2,9 +2,9 @@
 import json,math,re,threading,time
 from pathlib import Path
 from datetime import datetime
-from mumu_bridge import MuMu,RUN_PERMISSIONS,distance,save_json
+from mumu_bridge import has_running_record, MuMu,RUN_PERMISSIONS,distance,save_json
 from campus_routes import interpolate
-from vision_runner import OCR,read_checkpoint,recover_viewport
+from vision_runner import ad_close_button, OCR,read_checkpoint,recover_viewport
 from checkpoint_calibration import load_points,graph_for,calibrate,store_point
 from campus_profiles import load_profile, require_route, matches_record
 
@@ -64,6 +64,7 @@ class Runner:
  def __init__(self,appdir,datadir,update,cancel,campus_id='shgs-jiading',mumu=None):
   self.app=Path(appdir);self.data=Path(datadir);self.update=update;self.cancel=cancel
   self.profile=require_route(load_profile(self.app,campus_id));self.total=self.profile['required_checkpoints'];self.m=mumu if mumu is not None else MuMu()
+  self.profile['instance_serial']=getattr(self.m,'user_serial',0)
   self.start_requested=False;self.resume_state=None;self.before_count=None;self.visited=[];self.passed=0;self.current_checkpoint=None;self.latest_metrics=None;self.initial_read=None
   load_points(self.app,self.data,self.profile)
   self.graph=graph_for(self.app,self.profile)
@@ -77,7 +78,7 @@ class Runner:
   self.update(title=title,detail=detail,**kw)
   with (self.session/'events.jsonl').open('a',encoding='utf8') as f:f.write(json.dumps({'time':datetime.now().isoformat(),'title':title,'detail':detail,**kw},ensure_ascii=False)+'\n')
  def save_continuation(self):
-  value={'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'school':self.profile['school'],'app_version':self.profile['version'],'before_count':self.before_count,'session':str(self.session),'passed':self.passed,'visited':self.visited,'checkpoint':self.current_checkpoint,'metrics':self.latest_metrics}
+  value={'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'instance_serial':getattr(self.m,'user_serial',0),'school':self.profile['school'],'app_version':self.profile['version'],'before_count':self.before_count,'session':str(self.session),'passed':self.passed,'visited':self.visited,'checkpoint':self.current_checkpoint,'metrics':self.latest_metrics}
   path=self.data/'active-run.json';tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf8');tmp.replace(path)
  def capture_paused(self):
   try:
@@ -92,7 +93,7 @@ class Runner:
   if saved and not matches_record(saved,self.profile):raise RuntimeError('暂停记录属于其他校区，未执行继续。')
   self.emit('正在恢复当前记录','核对原记录、暂停状态和当前点位。',phase='checking')
   if saved.get('date') and saved['date']!=datetime.now().date().isoformat():raise RuntimeError('暂停记录日期已变化，请在小步点核对。')
-  if 'RunAdvancedActivity' not in self.m.adb('shell','dumpsys','activity','activities').decode('utf8','replace'):raise RuntimeError('原记录已结束或不可用，无法继续。')
+  if not has_running_record(self.m):raise RuntimeError('原记录已结束或不可用，无法继续。')
   if self.m.activity()!=ACTIVE:
    self.m.adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity');self.wait(.6)
   ui=self.ui(True);text=''.join(n.get('text','') for n in ui.get('nodes',[]))
@@ -103,7 +104,7 @@ class Runner:
   def seconds(value):
    parts=[int(v) for v in value.split(':')];return sum(v*60**i for i,v in enumerate(reversed(parts)))
   if old and (abs(current['distance_km']-old['distance_km'])>.08 or abs(seconds(current['elapsed'])-seconds(old['elapsed']))>20):raise RuntimeError('当前记录与保存的暂停进度不一致，未执行继续。')
-  self.before_count=saved.get('before_count');self.passed=int(saved.get('passed',0));self.visited=list(saved.get('visited',[]));self.current_checkpoint=saved.get('checkpoint');self.latest_metrics=current
+  self.before_count=saved.get('before_count');self.passed=min(self.total,int(saved.get('passed',0)));self.visited=list(saved.get('visited',[]));self.current_checkpoint=saved.get('checkpoint');self.latest_metrics=current
   self.started=True;self.start_requested=True;self.ocr=OCR(self.app/'ocr_worker.ps1')
   if not self.click_id(ui,'btnGoMap'):self.tap_ref(622,986)
   self.wait(.4)
@@ -192,6 +193,11 @@ class Runner:
      self.tap(cx,cy);return
   self.tap_ref(450,1507)
  def _dismiss_blocking_ui(self,activity):
+  if activity=='run.xbud.android/com.byazt.qde.Stub_Standard_Portrait_Activity':
+   close=ad_close_button(self.m.screenshot())
+   if close:self.tap(*close)
+   else:self.m.adb('shell','input','keyevent','4')
+   return True
   low=(activity or '').lower()
   if 'permission' in low or 'grantpermissions' in low:
    if hasattr(self.m,'grant_permissions'):self.m.grant_permissions('run.xbud.android',RUN_PERMISSIONS)
@@ -219,7 +225,7 @@ class Runner:
   if not self.started:return
   if self.motion:self.motion.close()
   if self.m.activity()!=ACTIVE:
-   if 'RunAdvancedActivity' not in self.m.adb('shell','dumpsys','activity','activities').decode('utf8','replace'):return
+   if not has_running_record(self.m):return
    self.m.adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity');time.sleep(.5)
    if self.m.activity()!=ACTIVE:return
   ui_now=self.m.read_ui(True)
@@ -277,20 +283,26 @@ class Runner:
   if state!='device':raise RuntimeError('MuMu 未连接，请先启动模拟器。')
   if hasattr(self.m,'grant_permissions'):self.m.grant_permissions('run.xbud.android',RUN_PERMISSIONS)
   activity=self.m.activity()
-  if activity==ACTIVE or 'RunAdvancedActivity' in self.m.adb('shell','dumpsys','activity','activities').decode('utf8','replace'):raise RuntimeError('小步点里已有一条运动记录，请先处理该记录。')
+  if activity==ACTIVE or has_running_record(self.m):raise RuntimeError('小步点里已有一条运动记录，请先处理该记录。')
   self.m.adb('shell','am','start','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity')
-  deadline=time.monotonic()+20
+  deadline=time.monotonic()+25;home_ui=None
   while time.monotonic()<deadline:
    self.check_cancel();activity=self.m.activity()
-   if activity in (HOME,PREP):break
+   if activity==PREP:break
    if 'Login' in activity:raise RuntimeError('请先在小步点里登录，再返回助手继续。')
+   if activity==HOME:
+    candidate=self.ui(True)
+    values=[n['text'] for n in candidate['nodes'] if n.get('id')=='tvDistance']
+    if values and values[0].isdigit():
+     home_ui=candidate;break
+   self._dismiss_blocking_ui(activity)
    self.wait(1)
   if activity not in (HOME,PREP):raise RuntimeError('小步点尚未进入首页，请完成页面提示后重试。')
   if activity==HOME:
-   ui=self.ui(True);values=[n['text'] for n in ui['nodes'] if n.get('id')=='tvDistance']
-   if not values or not values[0].isdigit():raise RuntimeError('无法核验首页次数，已停止自动开始。')
+   if home_ui is None:raise RuntimeError('无法核验首页次数，请等待首页加载完成后重试。')
+   ui=home_ui
    self.before_count=int(values[0]);self.save_continuation();self._tap_home_run_entry(ui)
-   prep_deadline=time.monotonic()+6;retried=False
+   prep_deadline=time.monotonic()+25;retried=False
    while time.monotonic()<prep_deadline:
     self.wait(1);activity=self.m.activity()
     if activity==PREP:break
@@ -384,13 +396,28 @@ class Runner:
    self.started=False;self.start_requested=False
    self.emit('已达要求，等待确认结束','旧版记录缺少开始前次数，请在小步点确认结束。',phase='needs_review',action='open-app',resume_allowed=False,metrics=data,passed=self.total)
    return
-  save_json(self.data/'pending-result.json',{'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'school':self.profile['school'],'checkpoints':self.total,'metrics':data,'status':'awaiting_save_confirmation'})
+  save_json(self.data/'pending-result.json',{'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'instance_serial':getattr(self.m,'user_serial',0),'school':self.profile['school'],'checkpoints':self.total,'metrics':data,'status':'awaiting_save_confirmation'})
   if not self.click_text(ui,'结束运动'):raise RuntimeError('已达到要求，但无法定位结束按钮，请在小步点确认。')
   self.started=False;self.wait(3);self.m.screenshot(self.session/'saved-result.png')
   self.m.adb('shell','input','keyevent','4');self.wait(2)
-  if self.m.activity()!=HOME:raise RuntimeError('运动已结束，请在小步点核对保存结果。')
-  ui=self.ui();values=[n['text'] for n in ui['nodes'] if n.get('id')=='tvDistance']
-  if not values or not values[0].isdigit() or int(values[0])<=self.before_count:raise RuntimeError('记录已结束，首页次数尚未增加，请检查同步状态。')
-  result={'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'school':self.profile['school'],'metrics':data,'checkpoints':self.total,'count_before':self.before_count,'count_after':int(values[0]),'app_confirmed_qualified':True,'session':str(self.session)}
+  self.confirm_saved_result(data)
+
+ def confirm_saved_result(self,data):
+  if self.before_count is None:raise RuntimeError('缺少开始前次数，请在小步点核对保存结果。')
+  if self.m.activity()!=HOME:
+   # The run has ended. Open a fresh launcher task instead of returning to
+   # its saved result/share screens, then verify the actual home counter.
+   self.m.adb('shell','am','start','-f','0x10008000','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity')
+  deadline=time.monotonic()+25;values=[]
+  while time.monotonic()<deadline:
+   self.check_cancel();activity=self.m.activity()
+   if activity==HOME:
+    ui=self.ui();values=[n['text'] for n in ui['nodes'] if n.get('id')=='tvDistance']
+    if values and values[0].isdigit() and int(values[0])>self.before_count:break
+   if 'Login' in activity:raise RuntimeError('请登录原账号后核对已结束的运动记录。')
+   self._dismiss_blocking_ui(activity)
+   self.wait(1)
+  else:raise RuntimeError('记录已结束，首页次数尚未增加，请检查同步状态。')
+  result={'date':datetime.now().date().isoformat(),'campus_id':self.profile['campus_id'],'instance_serial':getattr(self.m,'user_serial',0),'school':self.profile['school'],'metrics':data,'checkpoints':self.total,'count_before':self.before_count,'count_after':int(values[0]),'app_confirmed_qualified':True,'session':str(self.session)}
   save_json(self.data/'last-result.json',result);(self.data/'active-run.json').unlink(missing_ok=True);(self.data/'pending-result.json').unlink(missing_ok=True);self.m.screenshot(self.session/'count-updated.png')
   self.emit('本次任务已完成','小步点已确认达标，次数已增加。',phase='completed',progress=100,result=result,metrics=data,passed=self.total)
