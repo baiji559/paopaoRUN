@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
    runOnUiThread(this::showConnectionError);
   }
  }
- void showConnectionError(){if(!alive)return;phase="disconnected";action="run";profileReady=false;canSelectCampus=false;campusButton.setEnabled(false);school.setText("校区信息：等待连接");rules.setText("重新连接后显示所选校区的跑步要求。");canResume=false;canRerun=false;title.setText("等待电脑后台");title.setTextColor(ink);detail.setText("请在电脑运行一次“校园跑助手-一键部署-v1.3.13-直装版.exe”。配置完成后，MuMu 里的应用会自动连接。");environment.setText("电脑后台：未连接\n应用与账号：暂未检查");progress.setProgress(0);primary.setText("重新连接");primary.setEnabled(true);primary.setAlpha(1f);secondary.setText("检查环境");}
+ void showConnectionError(){if(!alive)return;phase="disconnected";action="run";profileReady=false;canSelectCampus=false;campusButton.setEnabled(false);school.setText("校区信息：等待连接");rules.setText("重新连接后显示所选校区的跑步要求。");canResume=false;canRerun=false;title.setText("等待电脑后台");title.setTextColor(ink);detail.setText("请在电脑运行一次“校园跑助手-一键部署-v1.3.14-直装版.exe”。配置完成后，MuMu 里的应用会自动连接。");environment.setText("电脑后台：未连接\n应用与账号：暂未检查");progress.setProgress(0);primary.setText("重新连接");primary.setEnabled(true);primary.setAlpha(1f);secondary.setText("检查环境");}
  void render(JSONObject s){if(!alive)return;
   instanceSerial = String.valueOf(s.optLong("instance_serial", 0));
   getSharedPreferences("settings",0).edit().putString("instance_serial",instanceSerial).apply();

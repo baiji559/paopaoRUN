@@ -8,7 +8,7 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 from campus_profiles import registry, load_profile, record_dir, selected_campus, matches_record
 
-APP_VERSION = '1.3.13'
+APP_VERSION = '1.3.14'
 
 
 parser = argparse.ArgumentParser()

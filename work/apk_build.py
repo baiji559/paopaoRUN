@@ -12,7 +12,7 @@ ROOT = WORK.parent
 APP = WORK / 'android-app'
 READER = WORK / 'mumu/ui-reader'
 OUTPUTS = ROOT / 'outputs'
-APP_VERSION = '1.3.13'
+APP_VERSION = '1.3.14'
 RUNNER_APK = f'校园跑助手-v{APP_VERSION}-直装版.apk'
 READER_APK = 'MuMu-本地运动读数-v1.1.apk'
 

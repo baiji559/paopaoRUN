@@ -852,9 +852,7 @@ class SetupForm : Form
 
         activeBaseRoot = baseBox.Text.Trim();
         activeMumuRoot = mumuBox.Text.Trim();
-        string defaultData = Path.Combine(activeBaseRoot, "Runner", "data");
-        bool hasInstalledBundle = File.Exists(Path.Combine(activeBaseRoot, "Runner", Program.AppVersion, "app", "bridge_server.py"))
-                               && File.Exists(Path.Combine(defaultData, "connection.json"));
+        bool hasInstalledBundle = SetupEnv.HasSuccessfulInstallation(activeBaseRoot, Program.AppVersion);
 
         if (!forceSetup && !previewMode && hasInstalledBundle)
         {
@@ -2097,7 +2095,7 @@ class SetupForm : Form
 
 class Program
 {
-    public const string AppVersion = "1.3.13";
+    public const string AppVersion = "1.3.14";
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
@@ -2293,5 +2291,6 @@ class Program
                 throw new Exception(errText.Length > 0 ? errText.Trim() : fullLog.ToString().Trim());
             }
         }
+        SetupEnv.RecordSuccessfulInstallation(baseRoot, AppVersion);
     }
 }

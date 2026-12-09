@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Security.Principal;
+using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
 namespace XbudSetup
@@ -29,6 +31,70 @@ namespace XbudSetup
                 }
             }
             return sb.ToString();
+        }
+
+        static Dictionary<string, object> ReadJsonObject(string path)
+        {
+            if (!File.Exists(path)) return null;
+            return new JavaScriptSerializer().DeserializeObject(File.ReadAllText(path, Encoding.UTF8)) as Dictionary<string, object>;
+        }
+
+        public static bool HasSuccessfulInstallation(string baseRoot, string version)
+        {
+            try
+            {
+                string data = Path.Combine(baseRoot, "Runner", "data");
+                var report = ReadJsonObject(Path.Combine(data, "installation-result.json"));
+                object value;
+                if (report == null || !report.TryGetValue("installed", out value) || !(value is bool) || !(bool)value) return false;
+                if (!report.TryGetValue("version", out value) || Convert.ToString(value) != version) return false;
+                if (!report.TryGetValue("root", out value) ||
+                    !string.Equals(Path.GetFullPath(Convert.ToString(value)).TrimEnd('\\'), Path.GetFullPath(baseRoot).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return false;
+                if (!report.TryGetValue("computer_name", out value) ||
+                    !string.Equals(Convert.ToString(value), Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return false;
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                {
+                    if (identity.User == null || !report.TryGetValue("user_sid", out value) || Convert.ToString(value) != identity.User.Value) return false;
+                }
+                string install = Path.Combine(baseRoot, "Runner", version);
+                string[] required = {
+                    @"runtime\python.exe", @"runtime\pythonw.exe", @"runtime\python312.dll", @"runtime\python312.zip",
+                    @"app\bootstrap.py", @"app\bridge_server.py", @"app\runner_engine.py",
+                    @"app\assets\runner.apk", @"app\assets\ui-reader.apk", @"app\assets\xiaobudian.apk",
+                    @"app\ocr_worker.ps1", @"app\assets\ocr-check.png"
+                };
+                foreach (string file in required)
+                {
+                    if (!File.Exists(Path.Combine(install, file))) return false;
+                }
+                var connection = ReadJsonObject(Path.Combine(data, "connection.json"));
+                return connection != null && connection.TryGetValue("token", out value) && !string.IsNullOrWhiteSpace(Convert.ToString(value));
+            }
+            catch
+            {
+                // An incomplete or copied deployment should open the installer.
+                return false;
+            }
+        }
+
+        public static void RecordSuccessfulInstallation(string baseRoot, string version)
+        {
+            string path = Path.Combine(baseRoot, "Runner", "data", "installation-result.json");
+            var report = ReadJsonObject(path);
+            object value;
+            if (report == null || !report.TryGetValue("installed", out value) || !(value is bool) || !(bool)value ||
+                !report.TryGetValue("version", out value) || Convert.ToString(value) != version)
+            {
+                throw new InvalidOperationException("部署尚未全部成功，请重新完成安装。");
+            }
+            report["computer_name"] = Environment.MachineName;
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+            {
+                if (identity.User == null) throw new InvalidOperationException("无法确认本机安装用户。");
+                report["user_sid"] = identity.User.Value;
+            }
+            report["completed_at_utc"] = DateTime.UtcNow.ToString("o");
+            File.WriteAllText(path, new JavaScriptSerializer().Serialize(report), Encoding.UTF8);
         }
 
         public static bool IsValidMuMuRoot(string path)
