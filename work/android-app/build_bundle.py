@@ -1,8 +1,9 @@
-"""Package plaintext .py source modules, portable Python runtime, APKs, and Setup.exe for v1.3.14."""
+"""Package plaintext .py source modules, lightweight portable Python runtime, APKs, and Setup.exe for v1.3.15."""
 from pathlib import Path
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,19 +32,96 @@ def stage_python_app(out_app_dir: Path) -> list[str]:
     return [source.name for source in modules]
 
 
+PRUNE_DLLS = (
+    'tcl86t.dll',
+    'tk86t.dll',
+    '_tkinter.pyd',
+    'sqlite3.dll',
+    '_sqlite3.pyd',
+    '_msi.pyd',
+    '_ctypes_test.pyd',
+    '_testcapi.pyd',
+    '_testclinic.pyd',
+    '_testbuffer.pyd',
+    '_testinternalcapi.pyd',
+    '_testmultiphase.pyd',
+    '_testsinglephase.pyd',
+    '_testconsole.pyd',
+    '_testimportmultiple.pyd',
+)
+
+
+def prune_runtime(runtime_dir: Path) -> None:
+    dll_dir = runtime_dir / 'DLLs'
+    if dll_dir.is_dir():
+        for name in PRUNE_DLLS:
+            (dll_dir / name).unlink(missing_ok=True)
+    tcl_dir = runtime_dir / 'tcl'
+    if tcl_dir.is_dir():
+        shutil.rmtree(tcl_dir, ignore_errors=True)
+
+
+_OUTPUT_VERSION_RE = re.compile(
+    r'^校园跑助手-(?:一键部署-)?v(?P<ver>\d+\.\d+(?:\.\d+)*)(?:-直装版)?(?:-manifest\.json|\.apk|\.exe)$',
+    re.IGNORECASE,
+)
+
+
+def resolve_python_runtime(reference: Path) -> Path:
+    env_rt = os.environ.get('XBUD_PYTHON_RUNTIME', '').strip()
+    if env_rt:
+        return Path(env_rt)
+    candidates = [reference / 'dev/campus-runner-open/runtime']
+    runner_dir = reference / 'Runner'
+    if runner_dir.is_dir():
+        runner_rts = sorted(
+            (p / 'runtime' for p in runner_dir.iterdir() if p.is_dir() and (p / 'runtime').is_dir()),
+            key=lambda p: p.parent.name,
+            reverse=True,
+        )
+        candidates.extend(runner_rts)
+    candidates.append(Path(sys.executable).resolve().parent)
+    for cand in candidates:
+        if (cand / 'pythonw.exe').is_file() and (cand / 'python312.zip').is_file():
+            return cand
+    return candidates[0]
+
+
+def cleanup_old_outputs(outputs_dir: Path, current_version: str) -> list[str]:
+    removed = []
+    if not outputs_dir.is_dir():
+        return removed
+    for entry in sorted(outputs_dir.iterdir(), key=lambda p: p.name):
+        if not entry.is_file():
+            continue
+        match = _OUTPUT_VERSION_RE.match(entry.name)
+        if not match or match.group('ver').lower() == current_version.lower():
+            continue
+        try:
+            entry.unlink()
+            removed.append(entry.name)
+        except OSError:
+            pass
+    return removed
+
+
 def build() -> None:
     reference = build_root()
-    runtime_src = Path(os.environ.get('XBUD_PYTHON_RUNTIME') or reference / 'Runner/1.3.0/runtime')
+    runtime_src = resolve_python_runtime(reference)
+    bundle_original = os.environ.get('XBUD_BUNDLE_ORIGINAL_APK') == '1'
     original_apk = Path(os.environ.get('XBUD_ORIGINAL_APK') or reference / 'work/awesome/input/xiaobudian-2.6.8-original.apk')
     csc = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    for required in (runtime_src / 'pythonw.exe', runtime_src / 'python312.zip', original_apk, csc):
-        if not required.is_file():
-            raise FileNotFoundError(f'缺少安装包构建依赖：{required}')
+    required = [runtime_src / 'pythonw.exe', runtime_src / 'python312.zip', csc]
+    if bundle_original:
+        required.append(original_apk)
+    for item in required:
+        if not item.is_file():
+            raise FileNotFoundError(f'缺少安装包构建依赖：{item}')
 
     OUTPUTS.mkdir(exist_ok=True)
     TEMP.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='installer-', dir=TEMP) as directory:
-        build_installer(Path(directory), runtime_src, original_apk, csc)
+        build_installer(Path(directory), runtime_src, original_apk if bundle_original else None, csc)
 
 
 def build_installer(stage, runtime_src, original_apk, csc):
@@ -54,12 +132,17 @@ def build_installer(stage, runtime_src, original_apk, csc):
     assets.mkdir(parents=True)
     build_apk(APP, assets / 'runner.apk')
     build_apk(READER, assets / 'ui-reader.apk')
-    shutil.copyfile(original_apk, assets / 'xiaobudian.apk')
+    if original_apk is not None:
+        shutil.copyfile(original_apk, assets / 'xiaobudian.apk')
     shutil.copytree(
         runtime_src,
         runtime,
-        ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo', '*.pdb', 'test', 'tests'),
+        ignore=shutil.ignore_patterns(
+            '__pycache__', '*.pyc', '*.pyo', '*.pdb', 'test', 'tests',
+            'debugpy*', 'pip*', 'setuptools*', 'wheel*', 'pkg_resources*',
+        ),
     )
+    prune_runtime(runtime)
     (runtime / 'python312._pth').write_text(
         'python312.zip\n.\nDLLs\nLib/site-packages\n../app\nimport site\n',
         encoding='utf8',
@@ -117,7 +200,7 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
 ''', encoding='utf-8-sig')
 
     payload = stage / 'payload.zip'
-    with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(contents.rglob('*')):
             if p.is_file():
                 z.write(p, p.relative_to(contents).as_posix())
@@ -145,6 +228,8 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
     if p.returncode:
         raise RuntimeError(p.stdout.decode('utf8', 'replace') + p.stderr.decode('utf8', 'replace'))
 
+    if original_apk is None and staged_installer.stat().st_size >= 60 * 1024 * 1024:
+        raise RuntimeError(f'安装器体积超过 60 MB 限制：{staged_installer.stat().st_size} 字节')
     runner_apk = OUTPUTS / RUNNER_APK
     dest = OUTPUTS / f'校园跑助手-一键部署-v{APP_VERSION}-直装版.exe'
     manifest = {
@@ -157,6 +242,7 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
         },
         'python_source_files': py_entries,
         'includes_python_numpy_pillow': True,
+        'includes_original_apk': original_apk is not None,
         'mumu_auto_detect': True,
         'windows_chinese_ocr_required': True,
     }
@@ -168,6 +254,9 @@ Write-Output '后台已停止，登录启动已取消。可自行删除 Runner �
     publish_file(assets / 'runner.apk', runner_apk)
     publish_file(staged_installer, dest)
     publish_file(report, OUTPUTS / f'校园跑助手-v{APP_VERSION}-直装版-manifest.json')
+    removed_outputs = cleanup_old_outputs(OUTPUTS, APP_VERSION)
+    if removed_outputs:
+        print('已清理旧版输出文件：' + ', '.join(removed_outputs), flush=True)
     print(details)
 
 

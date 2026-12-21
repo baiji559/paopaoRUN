@@ -857,6 +857,13 @@ class SetupForm : Form
         if (!forceSetup && !previewMode && hasInstalledBundle)
         {
             ShowControlPanelView(false);
+            string capturedRoot = activeBaseRoot;
+            string capturedExe = Assembly.GetExecutingAssembly().Location;
+            Task.Run(() =>
+            {
+                try { SetupEnv.CleanupOldVersions(capturedRoot, Program.AppVersion, capturedExe); }
+                catch { }
+            });
         }
         else
         {
@@ -2095,7 +2102,7 @@ class SetupForm : Form
 
 class Program
 {
-    public const string AppVersion = "1.3.14";
+    public const string AppVersion = "1.3.15";
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
@@ -2292,5 +2299,22 @@ class Program
             }
         }
         SetupEnv.RecordSuccessfulInstallation(baseRoot, AppVersion);
+        List<string> removed = SetupEnv.CleanupOldVersions(baseRoot, AppVersion, Assembly.GetExecutingAssembly().Location);
+        if (removed.Count > 0)
+        {
+            int totalRemoved = SetupEnv.CountReportedOldVersions(baseRoot) + removed.Count;
+            try
+            {
+                StringBuilder cleanLog = new StringBuilder();
+                cleanLog.AppendLine("已自动清理旧版文件：");
+                foreach (string item in removed)
+                {
+                    cleanLog.AppendLine("  - " + item);
+                }
+                File.AppendAllText(Path.Combine(tempDir, "runner-setup.log"), cleanLog.ToString(), Encoding.UTF8);
+            }
+            catch { }
+            emit(5, "done", "安卓组件已就绪，已在模拟器内打开校园跑助手（已清理旧版 " + totalRemoved + " 项）", 100);
+        }
     }
 }

@@ -7,10 +7,23 @@ import numpy as np
 from campus_vision import east_north, offset_point
 from mumu_bridge import checked_point, distance
 
+def _ccw(a, b, c):
+    return (c[1] - a[1]) * (b[0] - a[0]) - (b[1] - a[1]) * (c[0] - a[0])
+
+def _segments_intersect(p1, p2, q1, q2):
+    d1 = _ccw(q1, q2, p1)
+    d2 = _ccw(q1, q2, p2)
+    d3 = _ccw(p1, p2, q1)
+    d4 = _ccw(p1, p2, q2)
+    return (
+        ((d1 > 1e-9 and d2 < -1e-9) or (d1 < -1e-9 and d2 > 1e-9))
+        and ((d3 > 1e-9 and d4 < -1e-9) or (d3 < -1e-9 and d4 > 1e-9))
+    )
+
 class RoadGraph:
     def __init__(self, source):
         data = source if isinstance(source, dict) else json.loads(Path(source).read_text(encoding='utf8'))
-        self.nodes={};self.edges=[];self.adj={}
+        self.nodes={};self.edges=[];self.adj={};self.wall_segments=[]
         self.attribution=data.get('attribution','Manually reviewed local walking graph')
         if 'elements' in data:
             nodes={str(e['id']):{'longitude':e['lon'],'latitude':e['lat']} for e in data['elements'] if e['type']=='node'}
@@ -27,18 +40,32 @@ class RoadGraph:
         if not self.edges:raise ValueError('No walking graph edges.')
         self.origin=next(iter(self.nodes.values()))
         self.xy={k:east_north(self.origin,p) for k,p in self.nodes.items()}
+        for wall in data.get('walls', []):
+            pts=[east_north(self.origin,checked_point(p)) for p in wall]
+            for w1,w2 in zip(pts,pts[1:]):
+                self.wall_segments.append((w1,w2))
         for a,b in self.edges:
+            if self.crosses_wall(self.xy[a],self.xy[b]):
+                raise ValueError(f'Walking graph edge ({a}, {b}) crosses a configured wall barrier.')
             d=distance(self.nodes[a],self.nodes[b])
             self.adj.setdefault(a,[]).append((b,d));self.adj.setdefault(b,[]).append((a,d))
 
+    def crosses_wall(self,p1_xy,p2_xy):
+        return any(_segments_intersect(p1_xy,p2_xy,w1,w2) for w1,w2 in self.wall_segments)
+
     def project(self,point):
-        xy=east_north(self.origin,point);best=None
+        xy=east_north(self.origin,point);best=None;fallback=None
         for a,b in self.edges:
             av,bv=self.xy[a],self.xy[b];dv=bv-av
             f=float(np.clip(np.dot(xy-av,dv)/max(1e-10,np.dot(dv,dv)),0,1))
             snap=av+dv*f;gap=float(np.linalg.norm(xy-snap))
-            if best is None or gap<best[0]:best=(gap,a,b,f,snap)
-        return best
+            cand=(gap,a,b,f,snap)
+            if fallback is None or gap<fallback[0]:fallback=cand
+            if self.wall_segments and self.crosses_wall(xy,snap):continue
+            if best is None or gap<best[0]:best=cand
+        if best is None and self.wall_segments:
+            raise ValueError('Point is blocked from mapped walking roads by a wall barrier.')
+        return best if best is not None else fallback
 
     def route(self,start,end,max_snap=35):
         s=self.project(start);t=self.project(end)
@@ -69,6 +96,7 @@ class RoadGraph:
         compact=[checked_point(points[0])]
         for p in points[1:]:
             if distance(compact[-1],p)>.05:compact.append(checked_point(p))
+        if len(compact)<2:compact.append(checked_point(end))
         return compact,{'start_road_gap_m':s[0],'target_road_gap_m':t[0],
                         'distance_m':sum(distance(a,b) for a,b in zip(compact,compact[1:]))}
 

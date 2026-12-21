@@ -52,5 +52,29 @@
       "road_gap_m": 0.5036002503134832,
       "fresh_run_verified": false
     }
-  }
+  },
+  "loop_waypoints": {
+    "track_nw": {
+      "longitude": 121.17499369590391,
+      "latitude": 31.359485459737524
+    },
+    "track_sw": {
+      "longitude": 121.17494450990984,
+      "latitude": 31.35896309954648
+    },
+    "track_se": {
+      "longitude": 121.17576506366592,
+      "latitude": 31.358452782764022
+    },
+    "track_ne": {
+      "longitude": 121.175551885977,
+      "latitude": 31.35916640959976
+    }
+  },
+  "distance_loop": [
+    "track_nw",
+    "track_sw",
+    "track_se",
+    "track_ne"
+  ]
 }

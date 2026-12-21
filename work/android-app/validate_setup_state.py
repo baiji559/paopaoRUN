@@ -25,7 +25,7 @@ class SetupStateTests(unittest.TestCase):
             result=subprocess.run([str(exe),str(stage/'fake-install'),APP_VERSION],capture_output=True,timeout=30)
             output=(result.stdout+result.stderr).decode('utf8','replace')
             self.assertEqual(result.returncode,0,output)
-            self.assertIn('SCENARIOS=14',output)
+            self.assertIn('SCENARIOS=18',output)
             report=APP.parents[1]/'temp/installer-state-validation.txt'
             report.parent.mkdir(exist_ok=True)
             report.write_text(output,encoding='utf8')

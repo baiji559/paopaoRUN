@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Security.Principal;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -60,7 +62,7 @@ namespace XbudSetup
                 string[] required = {
                     @"runtime\python.exe", @"runtime\pythonw.exe", @"runtime\python312.dll", @"runtime\python312.zip",
                     @"app\bootstrap.py", @"app\bridge_server.py", @"app\runner_engine.py",
-                    @"app\assets\runner.apk", @"app\assets\ui-reader.apk", @"app\assets\xiaobudian.apk",
+                    @"app\assets\runner.apk", @"app\assets\ui-reader.apk",
                     @"app\ocr_worker.ps1", @"app\assets\ocr-check.png"
                 };
                 foreach (string file in required)
@@ -95,6 +97,162 @@ namespace XbudSetup
             }
             report["completed_at_utc"] = DateTime.UtcNow.ToString("o");
             File.WriteAllText(path, new JavaScriptSerializer().Serialize(report), Encoding.UTF8);
+        }
+
+        public static int CountReportedOldVersions(string baseRoot)
+        {
+            try
+            {
+                string path = Path.Combine(baseRoot, "Runner", "data", "installation-result.json");
+                var report = ReadJsonObject(path);
+                object value;
+                if (report != null && report.TryGetValue("removed_old_versions", out value))
+                {
+                    System.Collections.ICollection items = value as System.Collections.ICollection;
+                    if (items != null) return items.Count;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        public static bool IsVersionDirectoryName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            if (string.Equals(name, "data", StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(name, "temp", StringComparison.OrdinalIgnoreCase)) return false;
+            return Regex.IsMatch(name, @"^\d+\.\d+(\.\d+)*(-[A-Za-z0-9._-]+)?$");
+        }
+
+        public static bool IsOldInstallerFileName(string fileName, string currentVersion)
+        {
+            if (string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(currentVersion)) return false;
+            Match m = Regex.Match(fileName, @"^校园跑助手-一键部署-v(?<ver>\d+\.\d+(\.\d+)*)(-直装版)?\.exe$", RegexOptions.IgnoreCase);
+            if (!m.Success) return false;
+            return !string.Equals(m.Groups["ver"].Value, currentVersion, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void ClearReadOnlyAttributes(string dirPath)
+        {
+            DirectoryInfo info = new DirectoryInfo(dirPath);
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return;
+            if ((info.Attributes & FileAttributes.ReadOnly) != 0)
+            {
+                info.Attributes = info.Attributes & ~FileAttributes.ReadOnly;
+            }
+            foreach (string file in Directory.GetFiles(dirPath))
+            {
+                try
+                {
+                    FileAttributes attrs = File.GetAttributes(file);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                    }
+                }
+                catch { }
+            }
+            foreach (string sub in Directory.GetDirectories(dirPath))
+            {
+                try
+                {
+                    ClearReadOnlyAttributes(sub);
+                }
+                catch { }
+            }
+        }
+
+        public static List<string> CleanupOldVersions(string baseRoot, string currentVersion, string currentExePath)
+        {
+            var removed = new List<string>();
+            if (string.IsNullOrWhiteSpace(baseRoot) || string.IsNullOrWhiteSpace(currentVersion)) return removed;
+            if (!HasSuccessfulInstallation(baseRoot, currentVersion)) return removed;
+
+            string runnerDir = Path.Combine(baseRoot, "Runner");
+            string currentDir = Path.Combine(runnerDir, currentVersion);
+            if (!File.Exists(Path.Combine(currentDir, "runtime", "pythonw.exe")) ||
+                !File.Exists(Path.Combine(currentDir, "app", "bridge_server.py")))
+            {
+                return removed;
+            }
+
+            if (Directory.Exists(runnerDir))
+            {
+                string[] dirs;
+                try { dirs = Directory.GetDirectories(runnerDir); }
+                catch { dirs = new string[0]; }
+
+                foreach (string dir in dirs)
+                {
+                    string name = Path.GetFileName(dir);
+                    if (!IsVersionDirectoryName(name)) continue;
+                    if (string.Equals(name, currentVersion, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        DirectoryInfo di = new DirectoryInfo(dir);
+                        if ((di.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    }
+                    catch { continue; }
+
+                    bool deleted = false;
+                    for (int attempt = 0; attempt < 5; attempt++)
+                    {
+                        try
+                        {
+                            ClearReadOnlyAttributes(dir);
+                            Directory.Delete(dir, true);
+                            deleted = true;
+                            break;
+                        }
+                        catch (IOException)
+                        {
+                            if (attempt < 4) Thread.Sleep(250);
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            if (attempt < 4) Thread.Sleep(250);
+                        }
+                        catch
+                        {
+                            break;
+                        }
+                    }
+                    if (deleted) removed.Add(dir);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentExePath) && File.Exists(currentExePath))
+            {
+                try
+                {
+                    string exeFull = Path.GetFullPath(currentExePath);
+                    string exeDir = Path.GetDirectoryName(exeFull);
+                    if (!string.IsNullOrEmpty(exeDir) && Directory.Exists(exeDir))
+                    {
+                        foreach (string file in Directory.GetFiles(exeDir, "校园跑助手-一键部署-v*.exe"))
+                        {
+                            string fileFull = Path.GetFullPath(file);
+                            if (string.Equals(fileFull, exeFull, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!IsOldInstallerFileName(Path.GetFileName(fileFull), currentVersion)) continue;
+                            try
+                            {
+                                FileAttributes attrs = File.GetAttributes(fileFull);
+                                if ((attrs & FileAttributes.ReadOnly) != 0)
+                                {
+                                    File.SetAttributes(fileFull, attrs & ~FileAttributes.ReadOnly);
+                                }
+                                File.Delete(fileFull);
+                                removed.Add(fileFull);
+                            }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return removed;
         }
 
         public static bool IsValidMuMuRoot(string path)

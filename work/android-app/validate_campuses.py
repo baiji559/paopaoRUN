@@ -219,4 +219,226 @@ class NorthGeometryTests(unittest.TestCase):
    self.assertTrue(r._dismiss_blocking_ui('run.xbud.android/com.beizi.ad.v2.activity.BeiZiNewInterstitialActivity'))
    tap.assert_called_once_with(20,20)
 
+class WallAndStabilityTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory(dir=ROOT/'temp');self.data=Path(self.tmp.name)
+  self.legacy=load_profile(APP,'shgs-jiading')
+ def tearDown(self):self.tmp.cleanup()
+ def test_jiading_stadium_wall_blocks_direct_crossings_and_routes_via_east_gate(self):
+  from checkpoint_calibration import graph_for
+  from campus_vision import east_north
+  from mumu_bridge import distance
+  rg=graph_for(APP,self.legacy)
+  self.assertGreater(len(rg.wall_segments),0)
+  points={'seed':self.legacy['seed_wgs84'],**self.legacy['checkpoints']}
+  for k1,p1 in points.items():
+   for k2,p2 in points.items():
+    if k1==k2:continue
+    path,_=rg.route(p1,p2,max_snap=35)
+    for a,b in zip(path,path[1:]):
+     self.assertFalse(rg.crosses_wall(east_north(rg.origin,a),east_north(rg.origin,b)),f'Wall crossing on {k1}->{k2}')
+  # Seed (outside) to 操场4 (inside) must enter through East Gate (inner_e)
+  path,stats=rg.route(self.legacy['seed_wgs84'],self.legacy['checkpoints']['操场4'],max_snap=35)
+  inner_e=rg.nodes['inner_e']
+  self.assertTrue(any(distance(p,inner_e)<1.0 for p in path))
+  self.assertGreater(stats['distance_m'],200)
+  # Distance loop stays cleanly on the oval track without crossing the wall
+  loop=self.legacy['distance_loop'];wp=self.legacy['loop_waypoints'];loop_dist=0.
+  for a,b in zip(loop,loop[1:]+loop[:1]):
+   lpath,lstats=rg.route(wp[a],wp[b],max_snap=12);loop_dist+=lstats['distance_m']
+   for p1,p2 in zip(lpath,lpath[1:]):
+    self.assertFalse(rg.crosses_wall(east_north(rg.origin,p1),east_north(rg.origin,p2)))
+  self.assertGreater(loop_dist,300);self.assertLess(loop_dist,450)
+ def test_road_graph_rejects_edge_crossing_wall(self):
+  from campus_routes import RoadGraph
+  bad={'nodes':{'a':{'longitude':121.174,'latitude':31.358},'b':{'longitude':121.176,'latitude':31.358}},
+       'edges':[['a','b']],
+       'walls':[[{'longitude':121.175,'latitude':31.357},{'longitude':121.175,'latitude':31.359}]]}
+  with self.assertRaisesRegex(ValueError,'wall'):RoadGraph(bad)
+ def test_prepare_recovers_from_prep_page_back_to_home(self):
+  import runner_engine
+  from runner_engine import HOME,PREP,ACTIVE
+  class BackablePrepDevice:
+   def __init__(self):self.stage='prep';self.backs=0
+   def activity(self):return {'home':HOME,'prep':PREP,'active':ACTIVE}[self.stage]
+   def grant_permissions(self,*args):pass
+   def screen_size(self):return (900,1600)
+   def location(self,p):pass
+   def wait_gps(self,p):return p
+   def screenshot(self,p=None):
+    im=Image.new('RGB',(900,1600),'white')
+    if p:im.save(p)
+    return im
+   def adb(self,*args,**kw):
+    if args==('get-state',):return b'device'
+    if args==('shell','input','keyevent','4') and self.stage=='prep':
+     self.backs+=1;self.stage='home'
+    elif args[:3]==('shell','input','tap'):
+     if self.stage=='home':self.stage='prep'
+     elif self.stage=='prep' and int(args[-1])>1000:self.stage='active'
+    return b''
+   def read_ui(self,full=False):
+    if self.stage=='home':return {'package':'run.xbud.android','nodes':[{'id':'tvDistance','text':'8'},{'id':'btnMiddle','bounds':[400,1400,500,1500]}]}
+    if self.stage=='prep':return {'package':'run.xbud.android','nodes':[{'text':'学分跑','bounds':[300,40,500,80]},{'id':'btnStart','bounds':[300,1300,600,1400]}]}
+    return {'package':'run.xbud.android','nodes':[]}
+  r=Runner(APP,self.data,lambda **v:None,threading.Event(),'shgs-jiading',mumu=BackablePrepDevice(),ocr=Mock())
+  r.wait=lambda s:None
+  with patch.object(runner_engine,'read_checkpoint',return_value={'name':'操场4','observed_name':'操场4','all_passed':False,'passed':0,'reason':'known'}):
+   r.prepare()
+  self.assertEqual(r.m.backs,1);self.assertEqual(r.before_count,8);self.assertTrue(r.started);self.assertEqual(r.m.stage,'active')
+ def test_distance_loop_at_exact_waypoint_does_not_crash(self):
+  import runner_engine
+  from runner_engine import ACTIVE,HOME
+  wp=self.legacy['loop_waypoints'][self.legacy['distance_loop'][0]]
+  class LoopDevice:
+   def __init__(self):self.stage='active';self.fix=wp
+   def gps(self):return self.fix
+   def activity(self):return HOME if self.stage=='home' else ACTIVE
+   def screenshot(self,p=None):
+    im=Image.new('RGB',(900,1600),'white')
+    if p:im.save(p)
+    return im
+   def adb(self,*args,**kw):
+    if 'swipe' in args:self.stage='qualification'
+    elif args[-3:]==('tap','55','1324') and self.stage=='active':self.stage='controls'
+    elif args[-3:]==('tap','450','1307'):self.stage='paused'
+    elif args[-3:]==('tap','230','1534'):self.stage='saved'
+    elif args[-2:]==('keyevent','4'):self.stage='home'
+    return b''
+   def read_ui(self,full=False):
+    if self.stage=='qualification':return {'package':'run.xbud.android','nodes':[{'text':'本次跑步已满足所有要求！'},{'text':'结束运动','bounds':[24,1498,438,1568]}]}
+    if self.stage=='home':return {'package':'run.xbud.android','nodes':[{'id':'tvDistance','text':'5'}]}
+    if not hasattr(self,'_calls'):self._calls=0
+    self._calls+=1
+    d='1.02' if self._calls==1 else '1.15'
+    nodes=[{'id':'tvDistance','text':d},{'id':'tvTime','text':'00:06:10'},{'id':'tvSpeed','text':"5'20\""},{'id':'tvStep','text':'70'}]
+    if self.stage=='paused':nodes.append({'text':'继续'})
+    return {'package':'run.xbud.android','nodes':nodes}
+  class MiniMotion:
+   def __init__(self,*a):self.wanted=wp;self.arrived=True;self.error=None;self.heartbeat=0;self.stop=threading.Event();self.routes=[]
+   def set_route(self,pts):self.routes.append(pts);self.wanted=pts[-1];self.arrived=True
+   def start(self):pass
+   def close(self):self.stop.set()
+  events=[];r=Runner(APP,self.data,lambda **v:events.append(v),threading.Event(),'shgs-jiading',mumu=LoopDevice(),ocr=Mock())
+  r.prepare=lambda:(setattr(r,'before_count',4),setattr(r,'started',True),setattr(r,'start_requested',True))
+  clock=[0.]
+  def fake_wait(s):
+   r.check_cancel();clock[0]+=6.
+  r.wait=fake_wait
+  with patch.object(runner_engine,'Motion',MiniMotion),patch.object(runner_engine,'read_checkpoint',return_value={'name':None,'all_passed':True,'passed':5}),patch.object(runner_engine.time,'monotonic',side_effect=lambda:clock[0]),patch.object(runner_engine,'datetime') as dt:
+   dt.now.return_value=datetime(2026,12,21,12);r.run()
+  self.assertEqual(events[-1]['phase'],'completed')
+ def test_ocr_close_is_idempotent_and_retries_once_on_timeout(self):
+  import io
+  from vision_runner import OCR
+  fake_script=self.data/'ocr_worker.ps1';fake_script.write_text('',encoding='utf8')
+  class FakeProc:
+   def __init__(self,lines):
+    self.stdin=io.StringIO();self.stdout=io.StringIO(''.join(lines));self._rc=None
+   def poll(self):return self._rc
+   def terminate(self):self._rc=0
+   def kill(self):self._rc=0
+   def wait(self,timeout=None):return 0
+  procs=[]
+  def spawn(cmd,**kw):
+   if not procs:p=FakeProc([]) # EOF immediately triggers respawn retry
+   else:p=FakeProc([json.dumps({'ok':True,'text':'西3号点','lines':[]})+'\n'])
+   procs.append(p);return p
+  with patch('vision_runner.subprocess.Popen',side_effect=spawn):
+   ocr=OCR(fake_script)
+   res=ocr.read(APP/'assets/ocr-check.png')
+   self.assertEqual(res['text'],'西3号点')
+   self.assertEqual(len(procs),2)
+   ocr.close();ocr.close()
+ def test_bootstrap_accepts_port_flag(self):
+  import subprocess
+  res=subprocess.run([sys.executable,'-B',str(APP/'bootstrap.py'),'--help'],capture_output=True,text=True,encoding='utf8')
+  self.assertEqual(res.returncode,0,res.stderr)
+  self.assertIn('--port',res.stdout)
+ def test_bootstrap_cleanup_removes_old_versions_and_preserves_current_and_data(self):
+  import stat, bootstrap
+  runner=self.data/'Runner'
+  cur=runner/bootstrap.APP_VERSION
+  old100=runner/'1.0.0';old1313=runner/'1.3.13';old1314=runner/'1.3.14'
+  data_dir=runner/'data';temp_dir=runner/'temp';notes_dir=runner/'notes'
+  for d in (old100,old1313,old1314,data_dir,temp_dir,notes_dir):d.mkdir(parents=True)
+  ro=old1314/'ro.txt';ro.write_text('ro',encoding='utf8');ro.chmod(stat.S_IREAD)
+  (data_dir/'state.json').write_text('{}',encoding='utf8')
+  # Without current runtime/app present, cleanup must refuse to delete anything.
+  skipped=bootstrap.cleanup_old_versions(self.data,bootstrap.APP_VERSION)
+  self.assertEqual(skipped['removed'],[])
+  self.assertTrue(old1313.exists())
+  # Once current version is complete, old versions are removed and everything else preserved.
+  (cur/'runtime').mkdir(parents=True);(cur/'app').mkdir(parents=True)
+  (cur/'runtime/pythonw.exe').write_bytes(b'');(cur/'app/bridge_server.py').write_text('',encoding='utf8')
+  res=bootstrap.cleanup_old_versions(self.data,bootstrap.APP_VERSION)
+  self.assertEqual(res['removed'],['1.0.0','1.3.13','1.3.14'])
+  self.assertFalse(old100.exists());self.assertFalse(old1313.exists());self.assertFalse(old1314.exists())
+  self.assertTrue(cur.exists());self.assertTrue((data_dir/'state.json').exists())
+  self.assertTrue(temp_dir.exists());self.assertTrue(notes_dir.exists())
+ def test_bridge_startup_cleanup_waits_for_completed_install(self):
+  import bootstrap, bridge_server, mumu_bridge
+  cur_app=self.data/'Runner'/bridge_server.APP_VERSION/'app'
+  data_dir=self.data/'Runner'/'data'
+  cur_app.mkdir(parents=True);data_dir.mkdir(parents=True)
+  called=threading.Event()
+  def fake_cleanup(root,ver):
+   called.set();return {'removed':[]}
+  class FakeMuMu:
+   def __init__(self,mumu_root=None):self.android_user=0;self.user_serial=0
+  with patch.object(mumu_bridge,'MuMu',FakeMuMu),patch.object(bridge_server,'selected_campus',return_value='shgs-jiading'),patch.object(bridge_server,'load_profile',side_effect=lambda *a:dict(self.legacy)),patch.object(bootstrap,'cleanup_old_versions',side_effect=fake_cleanup) as mock_clean:
+   # Missing installation-result.json must not trigger cleanup.
+   bridge_server.Bridge(self.data,data_dir,app=cur_app)
+   self.assertFalse(called.wait(0.08));mock_clean.assert_not_called()
+   # Old version report must not trigger cleanup.
+   (data_dir/'installation-result.json').write_text(json.dumps({'installed':True,'version':'1.3.14'}),encoding='utf8')
+   bridge_server.Bridge(self.data,data_dir,app=cur_app)
+   self.assertFalse(called.wait(0.08));mock_clean.assert_not_called()
+   # Completed install for APP_VERSION must trigger cleanup.
+   (data_dir/'installation-result.json').write_text(json.dumps({'installed':True,'version':bridge_server.APP_VERSION}),encoding='utf8')
+   bridge_server.Bridge(self.data,data_dir,app=cur_app)
+   self.assertTrue(called.wait(1.0))
+   mock_clean.assert_called_once_with(self.data,bridge_server.APP_VERSION)
+ def test_pause_and_finally_survive_ui_reader_failure(self):
+  from runner_engine import ACTIVE
+  class BrokenUiDevice:
+   def __init__(self):self.taps=[]
+   def activity(self):return ACTIVE
+   def screen_size(self):return (900,1600)
+   def read_ui(self,full=False):raise RuntimeError('ui-reader disconnected')
+   def screenshot(self,p=None):raise RuntimeError('screencap failed')
+   def adb(self,*args,**kw):
+    if args[:3]==('shell','input','tap'):self.taps.append((int(args[3]),int(args[4])))
+    return b''
+  dev=BrokenUiDevice();ocr=Mock()
+  r=Runner(APP,self.data,lambda **v:None,threading.Event(),'shgs-jiading',mumu=dev,ocr=ocr)
+  r.ocr=ocr;r._owns_ocr=True;r.started=True
+  def boom():
+   r.started=True;raise RuntimeError('original failure')
+  r.prepare=boom
+  with patch('runner_engine.time.sleep',return_value=None),patch('runner_engine.datetime') as dt:
+   dt.now.return_value=datetime(2026,12,21,12)
+   with self.assertRaisesRegex(RuntimeError,'original failure'):
+    r.run()
+  self.assertIn((55,1324),dev.taps)
+  self.assertIn((450,1307),dev.taps)
+  ocr.close.assert_called_once()
+ def test_road_graph_rejects_walled_off_point(self):
+  from campus_routes import RoadGraph
+  g={
+   'nodes':{'a':{'longitude':121.1740,'latitude':31.3580},'b':{'longitude':121.1750,'latitude':31.3580}},
+   'edges':[['a','b']],
+   'walls':[[
+    {'longitude':121.1740,'latitude':31.3590},
+    {'longitude':121.1750,'latitude':31.3590},
+    {'longitude':121.1750,'latitude':31.3600},
+    {'longitude':121.1740,'latitude':31.3600},
+    {'longitude':121.1740,'latitude':31.3590},
+   ]],
+  }
+  rg=RoadGraph(g)
+  inside={'longitude':121.1745,'latitude':31.3595}
+  with self.assertRaisesRegex(ValueError,'wall'):
+   rg.project(inside)
+
 if __name__=='__main__':unittest.main()

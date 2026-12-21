@@ -75,9 +75,20 @@ def pin_crop(image, pin, path):
 
 class OCR:
     def __init__(self, script):
+        self.script = str(script)
         self.lock = threading.Lock()
+        self.proc = None
+        self.output = queue.Queue()
+        self.reader = None
+        self._warm = False
+        self._closed = False
+        self._spawn()
+
+    def _spawn(self):
+        self._kill_proc()
+        self.output = queue.Queue()
         self.proc = subprocess.Popen(
-            ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script)],
+            ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', self.script],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -85,39 +96,129 @@ class OCR:
             encoding='utf8',
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-        self.output = queue.Queue()
+        self._warm = False
+        self._closed = False
+        proc = self.proc
+        out_queue = self.output
 
         def collect():
-            for line in self.proc.stdout:
-                self.output.put(line)
-            self.output.put('')
+            try:
+                for line in proc.stdout:
+                    out_queue.put(line)
+            except (OSError, ValueError):
+                pass
+            out_queue.put('')
 
         self.reader = threading.Thread(target=collect, daemon=True)
         self.reader.start()
 
-    def read(self, path):
-        with self.lock:
-            self.proc.stdin.write(json.dumps({'file': str(Path(path).resolve())}) + '\n')
-            self.proc.stdin.flush()
+    def _kill_proc(self):
+        proc = self.proc
+        self.proc = None
+        self._warm = False
+        if proc is not None:
             try:
-                line = self.output.get(timeout=10).strip()
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+            except OSError:
+                pass
+            for pipe in (proc.stdin, proc.stdout):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+        if self.reader is not None and self.reader is not threading.current_thread():
+            try:
+                self.reader.join(timeout=1)
+            except RuntimeError:
+                pass
+        self.reader = None
+
+    def ping(self):
+        with self.lock:
+            if self._closed or self.proc is None or self.proc.poll() is not None:
+                self._spawn()
+            try:
+                self.proc.stdin.write(json.dumps({'ping': True}) + '\n')
+                self.proc.stdin.flush()
+                line = self.output.get(timeout=30).strip().lstrip('\ufeff')
             except queue.Empty:
-                self.close()
+                self._kill_proc()
                 raise RuntimeError('中文识别超时，已停止本次控制。')
-            if not line:
+            except (BrokenPipeError, OSError):
+                self._kill_proc()
                 raise RuntimeError('文字识别组件已退出。')
-            result = json.loads(line)
+            if not line:
+                self._kill_proc()
+                raise RuntimeError('文字识别组件已退出。')
+            try:
+                result = json.loads(line)
+            except ValueError:
+                self._kill_proc()
+                raise RuntimeError('文字识别组件已退出。')
             if not result.get('ok'):
                 raise RuntimeError(result.get('error', '文字识别失败'))
+            self._warm = True
             return result
 
+    def read(self, path):
+        payload = json.dumps({'file': str(Path(path).resolve())}) + '\n'
+        with self.lock:
+            last_error = None
+            for attempt in range(2):
+                if self._closed or self.proc is None or self.proc.poll() is not None:
+                    self._spawn()
+                timeout = 15 if (attempt == 0 and self._warm) else 30
+                try:
+                    self.proc.stdin.write(payload)
+                    self.proc.stdin.flush()
+                    line = self.output.get(timeout=timeout).strip().lstrip('\ufeff')
+                except queue.Empty:
+                    last_error = RuntimeError('中文识别超时，已停止本次控制。')
+                    if attempt == 0:
+                        self._spawn()
+                        continue
+                    self._kill_proc()
+                    raise last_error
+                except (BrokenPipeError, OSError):
+                    last_error = RuntimeError('文字识别组件已退出。')
+                    if attempt == 0:
+                        self._spawn()
+                        continue
+                    self._kill_proc()
+                    raise last_error
+                if not line:
+                    last_error = RuntimeError('文字识别组件已退出。')
+                    if attempt == 0:
+                        self._spawn()
+                        continue
+                    self._kill_proc()
+                    raise last_error
+                try:
+                    result = json.loads(line)
+                except ValueError:
+                    last_error = RuntimeError('文字识别组件输出异常。')
+                    if attempt == 0:
+                        self._spawn()
+                        continue
+                    self._kill_proc()
+                    raise last_error
+                if not result.get('ok'):
+                    raise RuntimeError(result.get('error', '文字识别失败'))
+                self._warm = True
+                return result
+            raise last_error or RuntimeError('中文识别超时，已停止本次控制。')
+
     def close(self):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            self.proc.wait(timeout=3)
-        self.reader.join(timeout=1)
-        self.proc.stdin.close()
-        self.proc.stdout.close()
+        with self.lock:
+            self._closed = True
+            self._kill_proc()
 
 
 def checkpoint_label(text, profile=None):

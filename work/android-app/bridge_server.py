@@ -8,7 +8,7 @@ if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
 from campus_profiles import registry, load_profile, record_dir, selected_campus, matches_record
 
-APP_VERSION = '1.3.14'
+APP_VERSION = '1.3.15'
 
 
 parser = argparse.ArgumentParser()
@@ -58,6 +58,7 @@ class Bridge:
         self.thread = None
         self.cancel = threading.Event()
         self.runner = None
+        self._ocr = None
         self.last_client = time.monotonic()
 
         config = self.data / 'connection.json'
@@ -94,6 +95,22 @@ class Bridge:
         self.previous_state = self.read_previous_state(self.record_data)
         self.load_result()
         self.load_paused_state()
+        try:
+            if (self.app.parent.name == APP_VERSION
+                    and self.app.parent.parent.name.lower() == 'runner'
+                    and self.app.parent.parent.resolve() == (self.root / 'Runner').resolve()
+                    and self._has_completed_install()):
+                from bootstrap import cleanup_old_versions
+                threading.Thread(target=cleanup_old_versions, args=(self.root, APP_VERSION), daemon=True).start()
+        except Exception:
+            pass
+
+    def _has_completed_install(self):
+        try:
+            report = json.loads((self.data / 'installation-result.json').read_text(encoding='utf8'))
+            return bool(report.get('installed')) and str(report.get('version', '')).strip() == APP_VERSION
+        except (OSError, ValueError, TypeError):
+            return False
 
     @staticmethod
     def read_previous_state(data):
@@ -200,6 +217,13 @@ class Bridge:
             and not (self.thread and self.thread.is_alive())
         )
 
+    def get_ocr(self):
+        with self.lock:
+            if self._ocr is None or getattr(self._ocr, '_closed', False):
+                from vision_runner import OCR
+                self._ocr = OCR(self.app / 'ocr_worker.ps1')
+            return self._ocr
+
     def environment(self):
         if not self.m.cli_exe.exists():
             raise RuntimeError(f'未找到 MuMu 模拟器（当前路径：{self.mumu_root}），请重新运行一键部署程序选择 MuMu 目录。')
@@ -208,33 +232,34 @@ class Bridge:
         instance = self.m.resolve_instance(self.instance_serial)
         self.m.android_user = instance['user_id']
         self.m.user_serial = instance['serial']
-        for pkg, asset in [('run.xbud.android', 'xiaobudian.apk'), ('local.xbud.uireader', 'ui-reader.apk')]:
-            installed = self.m.adb('shell', 'pm', 'path', pkg).decode('utf8', 'replace').startswith('package:')
-            needs_update = not installed
-            if pkg == 'local.xbud.uireader' and installed:
-                info = self.m.adb('shell', 'dumpsys', 'package', pkg).decode('utf8', 'replace')
-                needs_update = 'versionCode=2 ' not in info
-            if needs_update:
-                self.update(detail='正在安装 ' + ('小步点原版' if pkg.startswith('run.') else '本地读数组件') + '。')
-                if self.instance_serial != 0 and pkg == 'run.xbud.android':
-                    raise RuntimeError('所选分身未安装小步点，请重新选择。')
-                if pkg == 'local.xbud.uireader':
-                    result = self.m.adb('shell', 'cmd', 'package', 'install-existing', '--user', str(self.m.android_user), pkg).decode('utf8', 'replace')
-                    installed = self.m.adb('shell', 'pm', 'path', pkg).decode('utf8', 'replace').startswith('package:')
-                    if installed and 'versionCode=2 ' in self.m.adb('shell', 'dumpsys', 'package', pkg).decode('utf8', 'replace'):
-                        continue
-                result = self.m.adb('install', '--user', str(self.m.android_user), '-r', str(self.app / 'assets' / asset), timeout=120).decode('utf8', 'replace')
+        xbud_installed = self.m.adb('shell', 'pm', 'path', 'run.xbud.android').decode('utf8', 'replace').startswith('package:')
+        if not xbud_installed:
+            if self.instance_serial != 0:
+                raise RuntimeError('所选分身未安装小步点，请重新选择。')
+            original_apk = self.app / 'assets' / 'xiaobudian.apk'
+            if not original_apk.is_file():
+                raise RuntimeError('未检测到小步点应用，请先在 MuMu 模拟器中下载安装小步点并登录。')
+            self.update(detail='正在安装 小步点原版。')
+            result = self.m.adb('install', '--user', str(self.m.android_user), '-r', str(original_apk), timeout=120).decode('utf8', 'replace')
+            if 'Success' not in result:
+                raise RuntimeError('安装失败：' + result[-300:])
+        reader_installed = self.m.adb('shell', 'pm', 'path', 'local.xbud.uireader').decode('utf8', 'replace').startswith('package:')
+        needs_reader_update = not reader_installed
+        if reader_installed:
+            info = self.m.adb('shell', 'dumpsys', 'package', 'local.xbud.uireader').decode('utf8', 'replace')
+            needs_reader_update = 'versionCode=2 ' not in info
+        if needs_reader_update:
+            self.update(detail='正在安装 本地读数组件。')
+            self.m.adb('shell', 'cmd', 'package', 'install-existing', '--user', str(self.m.android_user), 'local.xbud.uireader').decode('utf8', 'replace')
+            reader_installed = self.m.adb('shell', 'pm', 'path', 'local.xbud.uireader').decode('utf8', 'replace').startswith('package:')
+            if not (reader_installed and 'versionCode=2 ' in self.m.adb('shell', 'dumpsys', 'package', 'local.xbud.uireader').decode('utf8', 'replace')):
+                result = self.m.adb('install', '--user', str(self.m.android_user), '-r', str(self.app / 'assets' / 'ui-reader.apk'), timeout=120).decode('utf8', 'replace')
                 if 'Success' not in result:
                     raise RuntimeError('安装失败：' + result[-300:])
         from mumu_bridge import RUN_PERMISSIONS
         self.m.grant_permissions('run.xbud.android', RUN_PERMISSIONS)
         self.reverse(self.port)
-        from vision_runner import OCR
-        ocr = OCR(self.app / 'ocr_worker.ps1')
-        try:
-            ocr.read(self.app / 'assets/ocr-check.png')
-        finally:
-            ocr.close()
+        self.get_ocr().read(self.app / 'assets/ocr-check.png')
         return {'python': True, 'mumu': True, 'app': True, 'reader': True, 'ocr': True}
 
     def check(self):
@@ -318,7 +343,10 @@ class Bridge:
                 )
                 env = self.environment()
                 self.update(environment=env)
-                self.runner = Runner(self.app, self.record_data, self.update, self.cancel, self.campus_id, mumu=self.m)
+                try:
+                    self.runner = Runner(self.app, self.record_data, self.update, self.cancel, self.campus_id, mumu=self.m, ocr=self._ocr)
+                except TypeError:
+                    self.runner = Runner(self.app, self.record_data, self.update, self.cancel, self.campus_id, mumu=self.m)
                 self.runner.resume_state = saved
                 self.runner.run()
             except InterruptedError:
@@ -521,8 +549,6 @@ def main():
     def maintain():
         while True:
             bridge.reverse(args.port)
-            if bridge.runner and time.monotonic() - bridge.last_client > 30:
-                bridge.stop()
             time.sleep(10)
 
     threading.Thread(target=maintain, daemon=True).start()

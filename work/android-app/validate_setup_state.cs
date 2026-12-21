@@ -48,7 +48,7 @@ class SetupStateChecks
         string[] files = {
             @"runtime\python.exe", @"runtime\pythonw.exe", @"runtime\python312.dll", @"runtime\python312.zip",
             @"app\bootstrap.py", @"app\bridge_server.py", @"app\runner_engine.py",
-            @"app\assets\runner.apk", @"app\assets\ui-reader.apk", @"app\assets\xiaobudian.apk",
+            @"app\assets\runner.apk", @"app\assets\ui-reader.apk",
             @"app\ocr_worker.ps1", @"app\assets\ocr-check.png"
         };
         foreach (string relative in files)
@@ -86,6 +86,48 @@ class SetupStateChecks
         Check(rejected && !Installed(), "failed bootstrap cannot create local completion marker");
         File.WriteAllText(reportPath, completeReport, Encoding.UTF8);
         Check(Installed(), "valid installation remains recognized after checks");
+
+        // Old-version cleanup checks
+        string runnerRoot = Path.Combine(root, "Runner");
+        string old100 = Path.Combine(runnerRoot, "1.0.0");
+        string old1314 = Path.Combine(runnerRoot, "1.3.14");
+        string keepCustom = Path.Combine(runnerRoot, "custom-keep");
+        string keepTemp = Path.Combine(runnerRoot, "temp");
+        Directory.CreateDirectory(old100);
+        Directory.CreateDirectory(old1314);
+        Directory.CreateDirectory(keepCustom);
+        Directory.CreateDirectory(keepTemp);
+        File.WriteAllText(Path.Combine(old100, "old.txt"), "old");
+        string roFile = Path.Combine(old1314, "readonly.txt");
+        File.WriteAllText(roFile, "ro");
+        File.SetAttributes(roFile, FileAttributes.ReadOnly);
+        File.WriteAllText(Path.Combine(keepCustom, "note.txt"), "keep");
+        File.WriteAllText(Path.Combine(keepTemp, "tmp.txt"), "tmp");
+
+        string distDir = Path.Combine(root, "dist");
+        Directory.CreateDirectory(distDir);
+        string curExe = Path.Combine(distDir, "校园跑助手-一键部署-v" + version + "-直装版.exe");
+        string oldExe1 = Path.Combine(distDir, "校园跑助手-一键部署-v1.3.14-直装版.exe");
+        string oldExe2 = Path.Combine(distDir, "校园跑助手-一键部署-v1.3.5.exe");
+        string otherExe = Path.Combine(distDir, "other-tool.exe");
+        File.WriteAllText(curExe, "cur");
+        File.WriteAllText(oldExe1, "old1");
+        File.WriteAllText(oldExe2, "old2");
+        File.WriteAllText(otherExe, "other");
+
+        // Incomplete installation must refuse to clean old versions
+        File.WriteAllText(reportPath, "{\"installed\":false}", Encoding.UTF8);
+        List<string> skipped = SetupEnv.CleanupOldVersions(root, version, curExe);
+        Check(skipped.Count == 0 && Directory.Exists(old1314) && File.Exists(oldExe1), "incomplete installation refuses to delete old versions");
+
+        // Complete installation cleans old version dirs (even read-only) and old sibling installers only
+        File.WriteAllText(reportPath, completeReport, Encoding.UTF8);
+        List<string> cleaned = SetupEnv.CleanupOldVersions(root, version, curExe);
+        Check(cleaned.Count >= 4 && !Directory.Exists(old100) && !Directory.Exists(old1314), "completed update deletes old Runner version directories");
+        Check(!File.Exists(oldExe1) && !File.Exists(oldExe2), "completed update deletes old sibling installer executables");
+        Check(Directory.Exists(install) && File.Exists(connectionPath) && Directory.Exists(keepCustom) && Directory.Exists(keepTemp) && File.Exists(curExe) && File.Exists(otherExe),
+              "cleanup preserves current version, data, temp, custom folders, and current/unrelated executables");
+
         Console.WriteLine("SCENARIOS=" + passed);
         return 0;
     }

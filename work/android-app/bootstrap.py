@@ -1,9 +1,10 @@
 """Install local prerequisites and connect the MuMu APK without a Python setup."""
-import argparse, json, os, subprocess, sys, time, http.client, signal, winreg
+import argparse, json, os, re, shutil, stat, subprocess, sys, time, http.client, signal, winreg
 from pathlib import Path
 
-APP_VERSION = '1.3.14'
+APP_VERSION = '1.3.15'
 PORT = 38261
+_VERSION_DIR_RE = re.compile(r'^\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9._-]+)?$')
 
 
 APP = Path(__file__).resolve().parent
@@ -113,8 +114,8 @@ def command(args, timeout=60):
     return p.stdout.decode('utf8', 'replace')
 
 
-def bridge_request(path, token=None):
-    connection = http.client.HTTPConnection('127.0.0.1', PORT, timeout=3)
+def bridge_request(path, token=None, port=PORT):
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
     try:
         headers = {'X-Xbud-Token': token} if token else {}
         connection.request('GET', path, headers=headers)
@@ -127,9 +128,9 @@ def bridge_request(path, token=None):
         connection.close()
 
 
-def health(expected_version=None):
+def health(expected_version=None, port=PORT):
     try:
-        result = bridge_request('/health')
+        result = bridge_request('/health', port=port)
         return result.get('app') == 'xbud-local-bridge' and (
             expected_version is None or result.get('version') == expected_version
         )
@@ -156,7 +157,7 @@ def windows_argv(line):
         free(argv)
 
 
-def bridge_process(root, data):
+def bridge_process(root, data, port=PORT):
     # PID files can be stale. Identify only this installation's exact service.
     query = (
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
@@ -176,7 +177,7 @@ def bridge_process(root, data):
             args = windows_argv(row.get('CommandLine') or '')
             def option(name):
                 return args[args.index(name) + 1]
-            if option('-m') != 'bridge_server' or option('--port') != str(PORT):
+            if option('-m') != 'bridge_server' or option('--port') != str(port):
                 continue
             if Path(option('--root')).resolve() != Path(root).resolve():
                 continue
@@ -192,34 +193,37 @@ def bridge_process(root, data):
     return matches[0]
 
 
-def assert_bridge_idle(data):
+def assert_bridge_idle(data, port=PORT):
     config = json.loads((data / 'connection.json').read_text(encoding='utf8'))
-    state = bridge_request('/state', config['token'])
+    state = bridge_request('/state', config['token'], port=port)
     if state.get('phase') in ('checking', 'preparing', 'running', 'finishing') or state.get('can_select_campus') is not True:
         raise RuntimeError('后台任务尚未空闲，请在任务结束后再升级。')
 
 
-def start_bridge(root, data, mumu_root):
-    if health(APP_VERSION):
+def start_bridge(root, data, mumu_root, port=PORT):
+    hp = (lambda expected=None: health(expected)) if port == PORT else (lambda expected=None: health(expected, port=port))
+    abi = (lambda: assert_bridge_idle(data)) if port == PORT else (lambda: assert_bridge_idle(data, port=port))
+    bp = (lambda: bridge_process(root, data)) if port == PORT else (lambda: bridge_process(root, data, port=port))
+    if hp(APP_VERSION):
         return
-    if health():
-        assert_bridge_idle(data)
-        pid = bridge_process(root, data)
+    if hp():
+        abi()
+        pid = bp()
         # Recheck immediately before replacing an inactive process; never stop a run.
-        assert_bridge_idle(data)
+        abi()
         os.kill(pid, signal.SIGTERM)
         for _ in range(20):
-            if not health():
+            if not hp():
                 break
             time.sleep(0.2)
-        if health():
+        if hp():
             raise RuntimeError('旧后台仍在运行，更新未完成。请退出旧后台后重试。')
     with (data / 'bridge-start.log').open('ab') as log:
         child = subprocess.Popen(
             [
                 str(RUNTIME / 'pythonw.exe'), '-B', '-m', 'bridge_server',
                 '--root', str(root), '--data', str(data),
-                '--mumu', str(mumu_root), '--port', str(PORT),
+                '--mumu', str(mumu_root), '--port', str(port),
             ],
             cwd=APP,
             stdin=subprocess.DEVNULL,
@@ -229,7 +233,7 @@ def start_bridge(root, data, mumu_root):
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
     for _ in range(30):
-        if health(APP_VERSION):
+        if hp(APP_VERSION):
             return
         if child.poll() is not None:
             break
@@ -295,6 +299,46 @@ def save_runtime_config(root, data, mumu_root):
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf8')
 
 
+def _make_writable_and_retry(func, path, exc):
+    try:
+        os.chmod(path, stat.S_IWRITE)
+    except OSError:
+        pass
+    func(path)
+
+
+def cleanup_old_versions(root, current_version=APP_VERSION):
+    runner_dir = Path(root) / 'Runner'
+    current_dir = runner_dir / current_version
+    if not ((current_dir / 'runtime' / 'pythonw.exe').is_file() and (current_dir / 'app' / 'bridge_server.py').is_file()):
+        return {'removed': [], 'retained': []}
+    is_junction = getattr(os.path, 'isjunction', lambda p: False)
+    removed = []
+    retained = []
+    for entry in sorted(runner_dir.iterdir(), key=lambda p: p.name):
+        name = entry.name
+        if name.lower() in ('data', 'temp', current_version.lower()):
+            continue
+        if not _VERSION_DIR_RE.fullmatch(name):
+            continue
+        if not entry.is_dir() or entry.is_symlink() or is_junction(entry):
+            continue
+        deleted = False
+        for attempt in range(5):
+            try:
+                shutil.rmtree(entry, onexc=_make_writable_and_retry)
+                deleted = True
+                break
+            except OSError:
+                if attempt < 4:
+                    time.sleep(0.25)
+        if deleted:
+            removed.append(name)
+        else:
+            retained.append(name)
+    return {'removed': removed, 'retained': retained}
+
+
 def emit_stage(stage, status, detail, progress):
     clean = str(detail).replace('|', '｜').replace('\r', ' ').replace('\n', ' ')
     print(f'@@STAGE|{stage}|{status}|{clean}|{progress}', flush=True)
@@ -338,7 +382,7 @@ def install(root, data, mumu_root, verify=True):
     result = command([*base, 'install', '-r', APP / 'assets' / 'ui-reader.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：ui-reader.apk')
-    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.14 应用…', 95)
+    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.15 应用…', 95)
     result = command([*base, 'install', '-r', APP / 'assets' / 'runner.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：runner.apk')
@@ -358,6 +402,7 @@ def install(root, data, mumu_root, verify=True):
         'verify_only',
         'true' if verify else 'false',
     ])
+    cleanup = cleanup_old_versions(root, APP_VERSION)
     report = {
         'installed': True,
         'version': APP_VERSION,
@@ -368,9 +413,13 @@ def install(root, data, mumu_root, verify=True):
         'startup_task': automatic,
         'verify_only': verify,
         'no_new_run_started_by_installer': verify,
+        'removed_old_versions': cleanup['removed'],
     }
     (data / 'installation-result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf8')
-    emit_stage(5, 'done', '安卓组件已就绪，已在模拟器内打开校园跑助手', 100)
+    done_msg = '安卓组件已就绪，已在模拟器内打开校园跑助手'
+    if cleanup['removed']:
+        done_msg += f'（已清理旧版 {len(cleanup["removed"])} 个）'
+    emit_stage(5, 'done', done_msg, 100)
     print(json.dumps(report, ensure_ascii=False), flush=True)
 
 
@@ -382,6 +431,7 @@ if __name__ == '__main__':
     p.add_argument('--root', default='')
     p.add_argument('--data', default='')
     p.add_argument('--mumu', default='')
+    p.add_argument('--port', type=int, default=PORT)
     args = p.parse_args()
 
     try:
@@ -406,7 +456,7 @@ if __name__ == '__main__':
             if args.install:
                 install(base_root, data_dir, mumu_dir, verify=True)
             else:
-                start_bridge(base_root, data_dir, mumu_dir)
+                start_bridge(base_root, data_dir, mumu_dir, port=args.port)
                 print('后台已启动。')
     except Exception as e:
         print('配置失败：' + str(e), file=sys.stderr)

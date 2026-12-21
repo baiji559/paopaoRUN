@@ -34,17 +34,18 @@ def graph_for(app, profile):
     base = asset_path(app, profile.get('graph_asset', 'campus-graph.json'))
     g = json.loads(base.read_text(encoding='utf8'))
     c = catalog(app, profile)
-    # Official attachment explicitly permits the field and defines this perimeter order.
-    for name in c['field_order']:
-        if name in profile['checkpoints']:
-            g['nodes']['checkpoint_' + name] = profile['checkpoints'][name]
-    for a, b in zip(c['field_order'], c['field_order'][1:] + c['field_order'][:1]):
-        aa = 'checkpoint_' + a
-        bb = 'checkpoint_' + b
-        if aa in g['nodes'] and bb in g['nodes'] and [aa, bb] not in g['edges']:
-            if distance(g['nodes'][aa], g['nodes'][bb]) > 180:
-                raise RuntimeError('操场点位间距异常，不能建立路线。')
-            g['edges'].append([aa, bb])
+    if 'track_0' not in g['nodes']:
+        # Legacy graphs without a mapped oval track can add perimeter field chords.
+        for name in c['field_order']:
+            if name in profile['checkpoints']:
+                g['nodes']['checkpoint_' + name] = profile['checkpoints'][name]
+        for a, b in zip(c['field_order'], c['field_order'][1:] + c['field_order'][:1]):
+            aa = 'checkpoint_' + a
+            bb = 'checkpoint_' + b
+            if aa in g['nodes'] and bb in g['nodes'] and [aa, bb] not in g['edges']:
+                if distance(g['nodes'][aa], g['nodes'][bb]) > 180:
+                    raise RuntimeError('操场点位间距异常，不能建立路线。')
+                g['edges'].append([aa, bb])
     return RoadGraph(g)
 
 

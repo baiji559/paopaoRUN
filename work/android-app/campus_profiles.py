@@ -24,7 +24,7 @@ def load_profile(app, campus_id=LEGACY_CAMPUS):
     profile.setdefault('required_checkpoints', 5)
     profile.setdefault('route_ready', campus_id == LEGACY_CAMPUS)
     if campus_id == LEGACY_CAMPUS:
-        profile.setdefault('distance_loop', ['操场1', '操场5', '操场4'])
+        profile.setdefault('distance_loop', ['track_nw', 'track_sw', 'track_se', 'track_ne'])
         profile.setdefault('rules_summary', '至少 1 公里 · 配速 3–10 分/公里 · 步频 40–300 步/分钟')
     return profile
 

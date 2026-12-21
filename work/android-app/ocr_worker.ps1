@@ -11,12 +11,25 @@ function AwaitResult($operation,[Type]$resultType) {
     return $task.Result
 }
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('zh-Hans-CN'))
+if (!$engine) {
+    $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('zh-CN'))
+}
+if (!$engine) {
+    $candidate=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($candidate -and $candidate.RecognizerLanguage.LanguageTag.StartsWith('zh', [StringComparison]::OrdinalIgnoreCase)) {
+        $engine=$candidate
+    }
+}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 while ($null -ne ($line=[Console]::ReadLine())) {
     try {
         $request=$line | ConvertFrom-Json
         if (!$engine) { throw '未安装 Windows 简体中文文字识别组件。' }
+        if ($request.PSObject.Properties['ping'] -and $request.ping) {
+            [Console]::WriteLine((@{ok=$true;text='';lines=@()} | ConvertTo-Json -Compress))
+            continue
+        }
         $file=AwaitResult ([Windows.Storage.StorageFile]::GetFileFromPathAsync([string]$request.file)) ([Windows.Storage.StorageFile])
         $stream=AwaitResult ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
         try {

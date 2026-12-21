@@ -64,12 +64,6 @@
       "coordinates_from_pdf": false
     }
   },
-  "field_order": [
-    "操场1",
-    "操场2",
-    "操场3",
-    "操场4",
-    "操场5"
-  ],
+  "field_order": [],
   "notes": "The schematic supplies names and relative positions, not trustworthy per-point coordinates. Coordinates require original-map calibration."
 }

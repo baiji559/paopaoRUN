@@ -61,15 +61,20 @@ class Motion:
   for thread in self.threads:thread.join(timeout=18)
 
 class Runner:
- def __init__(self,appdir,datadir,update,cancel,campus_id='shgs-jiading',mumu=None):
+ def __init__(self,appdir,datadir,update,cancel,campus_id='shgs-jiading',mumu=None,ocr=None):
   self.app=Path(appdir);self.data=Path(datadir);self.update=update;self.cancel=cancel
   self.profile=require_route(load_profile(self.app,campus_id));self.total=self.profile['required_checkpoints'];self.m=mumu if mumu is not None else MuMu()
   self.profile['instance_serial']=getattr(self.m,'user_serial',0)
   self.start_requested=False;self.resume_state=None;self.before_count=None;self.visited=[];self.passed=0;self.current_checkpoint=None;self.latest_metrics=None;self.initial_read=None
   load_points(self.app,self.data,self.profile)
   self.graph=graph_for(self.app,self.profile)
-  self.started=False;self.motion=None;self.ocr=None
+  self.started=False;self.motion=None;self.ocr=None;self._shared_ocr=ocr;self._owns_ocr=False
   self.session=self.data/'runs'/datetime.now().strftime('%Y%m%d-%H%M%S');self.session.mkdir(parents=True,exist_ok=True)
+ def _ensure_ocr(self):
+  if self.ocr is not None and not getattr(self.ocr,'_closed',False):return self.ocr
+  if self._shared_ocr is not None and not getattr(self._shared_ocr,'_closed',False):
+   self.ocr=self._shared_ocr;self._owns_ocr=False;return self.ocr
+  self.ocr=OCR(self.app/'ocr_worker.ps1');self._owns_ocr=True;return self.ocr
  def emit(self,title,detail='',**kw):
   if 'passed' in kw:self.passed=kw['passed']
   if 'checkpoint' in kw:self.current_checkpoint=kw['checkpoint']
@@ -105,7 +110,7 @@ class Runner:
    parts=[int(v) for v in value.split(':')];return sum(v*60**i for i,v in enumerate(reversed(parts)))
   if old and (abs(current['distance_km']-old['distance_km'])>.08 or abs(seconds(current['elapsed'])-seconds(old['elapsed']))>20):raise RuntimeError('当前记录与保存的暂停进度不一致，未执行继续。')
   self.before_count=saved.get('before_count');self.passed=min(self.total,int(saved.get('passed',0)));self.visited=list(saved.get('visited',[]));self.current_checkpoint=saved.get('checkpoint');self.latest_metrics=current
-  self.started=True;self.start_requested=True;self.ocr=OCR(self.app/'ocr_worker.ps1')
+  self.started=True;self.start_requested=True;self._ensure_ocr()
   if not self.click_id(ui,'btnGoMap'):self.tap_ref(622,986)
   self.wait(.4)
   read=read_checkpoint(self.m.screenshot(self.session/'resume-map.png'),self.ocr,self.profile,self.session)
@@ -214,8 +219,13 @@ class Runner:
   if self.click_id(ui,'beizi_interstitial_ad_close_container_rl'):return True
   return self.click_any_text(ui,('同意并继续','以后再说','暂不更新','我知道了','知道了','关闭','取消','跳过'),exact_only=True)
  def ui(self,full=False):
-  for _ in range(3):
-   self.check_cancel();ui=self.m.read_ui(full)
+  for attempt in range(3):
+   self.check_cancel()
+   try:
+    ui=self.m.read_ui(full)
+   except RuntimeError:
+    if attempt>=2:raise
+    self.wait(.3);continue
    if ui.get('package')=='run.xbud.android':
     if full:self._update_bounds(ui)
     return ui
@@ -228,22 +238,30 @@ class Runner:
    if not has_running_record(self.m):return
    self.m.adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity');time.sleep(.5)
    if self.m.activity()!=ACTIVE:return
-  ui_now=self.m.read_ui(True)
+  try:ui_now=self.m.read_ui(True)
+  except RuntimeError:ui_now={}
   if not self.click_id(ui_now,'btnGoOperate'):self.tap_ref(55,1324)
   time.sleep(.3)
-  ui=self.m.read_ui(True)
+  try:ui=self.m.read_ui(True)
+  except RuntimeError:ui={}
   if not any(n.get('text')=='继续' for n in ui.get('nodes',[])):
    if not self.click_id(ui,'btnPause'):self.tap_ref(450,1307)
    time.sleep(.5)
-  self.m.screenshot(self.session/'paused.png')
+  try:self.m.screenshot(self.session/'paused.png')
+  except RuntimeError:pass
  def route(self,target):
   start=self.motion.wanted if self.motion and self.motion.wanted else self.m.gps()
   points,stats=self.graph.route(start,target,max_snap=self.profile.get('max_road_snap_m',35))
-  if len(points)<2:raise RuntimeError('路线长度不足。')
+  if len(points)<2:
+   if distance(start,target)<2.0:
+    self.motion.set_route([start,target]);return stats
+   raise RuntimeError('路线长度不足。')
   self.motion.set_route(points);return stats
  def recover_map(self):
   self.pause();self.calibration_context()
-  if not self.click_id(self.m.read_ui(True),'btnGoMap'):self.tap_ref(622,986)
+  try:ui_map=self.m.read_ui(True)
+  except RuntimeError:ui_map={}
+  if not self.click_id(ui_map,'btnGoMap'):self.tap_ref(622,986)
   self.wait(.4)
   self.emit('正在恢复地图视图','目标离开可读区域，已暂停原记录，正在调整地图。',phase='preparing')
   value=recover_viewport(self.m,self.ocr,self.profile,self.session/'viewport-recovery',self.calibration_context,self.wait,self.check_cancel)
@@ -260,7 +278,9 @@ class Runner:
   if name not in self.profile.get('checkpoint_catalog',{}):raise RuntimeError('点位不在附件2清单中：'+name)
   if not preparation:
    self.pause();self.calibration_context()
-   if not self.click_id(self.m.read_ui(True),'btnGoMap'):self.tap_ref(622,986)
+   try:ui_map=self.m.read_ui(True)
+   except RuntimeError:ui_map={}
+   if not self.click_id(ui_map,'btnGoMap'):self.tap_ref(622,986)
    self.wait(.4)
   self.emit('正在校准点位','正在核对 '+name+' 的地图坐标，运动保持暂停。' if not preparation else '开始前核对 '+name+' 的地图坐标。',phase='preparing',checkpoint=name)
   proof=calibrate(self.m,name,self.profile,self.ocr,self.session/('calibration-'+name),lambda:self.calibration_context(preparation),self.wait,self.check_cancel,preparation=preparation)
@@ -285,10 +305,13 @@ class Runner:
   activity=self.m.activity()
   if activity==ACTIVE or has_running_record(self.m):raise RuntimeError('小步点里已有一条运动记录，请先处理该记录。')
   self.m.adb('shell','am','start','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity')
-  deadline=time.monotonic()+25;home_ui=None
+  deadline=time.monotonic()+25;home_ui=None;prep_backs=0
   while time.monotonic()<deadline:
    self.check_cancel();activity=self.m.activity()
-   if activity==PREP:break
+   if activity==PREP:
+    if prep_backs<3:
+     prep_backs+=1;self.m.adb('shell','input','keyevent','4');self.wait(.8);continue
+    break
    if 'Login' in activity:raise RuntimeError('请先在小步点里登录，再返回助手继续。')
    if activity==HOME:
     candidate=self.ui(True)
@@ -306,7 +329,7 @@ class Runner:
    while time.monotonic()<prep_deadline:
     self.wait(1);activity=self.m.activity()
     if activity==PREP:break
-    if self._dismiss_blocking_ui(activity):continue
+    if self._dismiss_blocking_ui(activity):retried=False;continue
     if activity==HOME and not retried:
      retried=True
      if hasattr(self.m,'screen_size'):
@@ -324,14 +347,28 @@ class Runner:
   ui=self.ui(True)
   if not any(n.get('text')=='学分跑' for n in ui['nodes']):raise RuntimeError('无法确认学分跑准备页。')
   self.emit('环境已就绪','正在打开学分跑并读取首个点位。',phase='preparing',progress=28)
-  self.ocr=OCR(self.app/'ocr_worker.ps1')
+  self._ensure_ocr()
   observed=read_checkpoint(self.m.screenshot(self.session/'preparation.png'),self.ocr,self.profile,self.session)
+  if not observed.get('observed_name'):
+   self._dismiss_blocking_ui(self.m.activity())
+   self.tap_ref(846,1193);self.wait(1.5)
+   observed=read_checkpoint(self.m.screenshot(self.session/'preparation-retry.png'),self.ocr,self.profile,self.session)
   if self.profile.get('campus_id')=='shmcvc-north' and observed.get('observed_name') not in self.profile.get('checkpoint_catalog',{}):raise RuntimeError('无法确认北校区准备页的目标名称，未开始运动。')
   if observed.get('reason')=='unsupported_checkpoint' and observed.get('observed_name') in self.profile.get('checkpoint_catalog',{}):self.calibrate_point(observed['observed_name'],preparation=True)
   self.start_requested=True
   start_ui=self.ui(True)
   if not (self.click_id(start_ui,'btnStart') or self.click_any_text(start_ui,('开始跑步','开始运动','开始','GO'),exact_only=True)):self.tap_ref(450,1421)
   self.wait(3)
+  if self.m.activity()!=ACTIVE:
+   for attempt in range(5):
+    self.wait(1);cur_act=self.m.activity()
+    if cur_act==ACTIVE:break
+    self._dismiss_blocking_ui(cur_act)
+    if cur_act==PREP and attempt==1:
+     try:
+      retry_ui=self.ui(True)
+      if not (self.click_id(retry_ui,'btnStart') or self.click_any_text(retry_ui,('开始跑步','开始运动','开始','GO'),exact_only=True)):self.tap_ref(450,1421)
+     except RuntimeError:self.tap_ref(450,1421)
   if self.m.activity()!=ACTIVE:raise RuntimeError('未能进入学分跑，请检查原版应用提示。')
   self.started=True;self.save_continuation()
  def run(self):
@@ -369,25 +406,47 @@ class Runner:
       self.emit('正在跑步','前往 '+name,phase='running',checkpoint=name,passed=passed,progress=min(85,30+passed*10),route_m=round(stats['distance_m']))
       if not motion_started:self.motion.start();motion_started=True
     if time.monotonic()-last_metrics>=5:
-     latest=metrics(self.ui());last_metrics=time.monotonic()
-     if latest:self.emit('正在跑步','全部点位已完成，正在核验里程。' if complete_frames>=2 else ('前往 '+name if name else '正在读取首个目标点位'),phase='running',metrics=latest,passed=self.total if complete_frames>=2 else passed)
+     try:fetched=metrics(self.ui())
+     except RuntimeError:fetched=None
+     if fetched:latest=fetched
+     last_metrics=time.monotonic()
+     if fetched:self.emit('正在跑步','全部点位已完成，正在核验里程。' if complete_frames>=2 else ('前往 '+name if name else '正在读取首个目标点位'),phase='running',metrics=latest,passed=self.total if complete_frames>=2 else passed)
     if complete_frames>=2:
      if qualified(latest,self.profile):
       self.finish(latest);return
      if self.motion.arrived or not motion_started:
-      loop=self.profile['distance_loop'];target=loop[loop_index%len(loop)];loop_index+=1;waypoints={**self.profile['checkpoints'],**self.profile.get('loop_waypoints',{})};self.route(waypoints[target])
+      loop=self.profile['distance_loop'];waypoints={**self.profile['checkpoints'],**self.profile.get('loop_waypoints',{})}
+      cur_pos=self.motion.wanted if self.motion and self.motion.wanted else self.m.gps()
+      if loop_index==0:
+       nearest=min(range(len(loop)),key=lambda idx:distance(cur_pos,waypoints[loop[idx]]))
+       loop_index=(nearest+1)%len(loop)
+      target=loop[loop_index%len(loop)]
+      for _ in range(len(loop)):
+       target=loop[loop_index%len(loop)];loop_index+=1
+       if distance(cur_pos,waypoints[target])>=10:break
+      self.route(waypoints[target])
       if not motion_started:self.motion.start();motion_started=True
     self.wait(1)
    raise RuntimeError('运行达到配置的时长上限，已自动暂停。')
   finally:
-   if self.motion:self.motion.close()
-   if self.start_requested and self.m.activity()==ACTIVE:self.started=True
-   if self.started:self.pause();self.capture_paused()
-   if self.ocr:self.ocr.close()
+   try:
+    if self.motion:self.motion.close()
+    try:
+     if self.start_requested and self.m.activity()==ACTIVE:self.started=True
+    except Exception:pass
+    if self.started:
+     try:self.pause()
+     except Exception:pass
+     try:self.capture_paused()
+     except Exception:pass
+   finally:
+    if self.ocr and self._owns_ocr:self.ocr.close()
  def finish(self,data):
   self.emit('正在核验成绩','停止移动并检查原版应用的合格提示。',phase='finishing',progress=92,metrics=data)
   self.pause()
-  if not self.long_press_id(self.m.read_ui(True),'btnFinish',3100):self.swipe_ref(357,1307,357,1307,3100)
+  try:ui_fin=self.m.read_ui(True)
+  except RuntimeError:ui_fin={}
+  if not self.long_press_id(ui_fin,'btnFinish',3100):self.swipe_ref(357,1307,357,1307,3100)
   self.wait(1)
   ui=self.ui(True);texts=''.join(n.get('text','') for n in ui['nodes'])
   self.m.screenshot(self.session/'qualification.png')
@@ -408,12 +467,17 @@ class Runner:
    # The run has ended. Open a fresh launcher task instead of returning to
    # its saved result/share screens, then verify the actual home counter.
    self.m.adb('shell','am','start','-f','0x10008000','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-n','run.xbud.android/run.xbud.android.mvp.ui.other.SplashActivity')
-  deadline=time.monotonic()+25;values=[]
+  start_wait=time.monotonic();deadline=start_wait+35;last_refresh=start_wait-2;values=[]
   while time.monotonic()<deadline:
    self.check_cancel();activity=self.m.activity()
    if activity==HOME:
     ui=self.ui();values=[n['text'] for n in ui['nodes'] if n.get('id')=='tvDistance']
     if values and values[0].isdigit() and int(values[0])>self.before_count:break
+    now_t=time.monotonic()
+    if now_t-start_wait>=6 and now_t-last_refresh>=8:
+     last_refresh=now_t
+     try:self.swipe_ref(450,420,450,1050,350)
+     except RuntimeError:pass
    if 'Login' in activity:raise RuntimeError('请登录原账号后核对已结束的运动记录。')
    self._dismiss_blocking_ui(activity)
    self.wait(1)
