@@ -15,10 +15,16 @@ def _segments_intersect(p1, p2, q1, q2):
     d2 = _ccw(q1, q2, p2)
     d3 = _ccw(p1, p2, q1)
     d4 = _ccw(p1, p2, q2)
-    return (
-        ((d1 > 1e-9 and d2 < -1e-9) or (d1 < -1e-9 and d2 > 1e-9))
-        and ((d3 > 1e-9 and d4 < -1e-9) or (d3 < -1e-9 and d4 > 1e-9))
-    )
+    # Closed segments in local metres. A corner is not a gate.
+    eps = 1e-9
+    def on_segment(a, b, p, det):
+        return abs(det) <= eps and all(
+            min(a[i], b[i]) - eps <= p[i] <= max(a[i], b[i]) + eps
+            for i in (0, 1)
+        )
+    return (on_segment(q1, q2, p1, d1) or on_segment(q1, q2, p2, d2)
+            or on_segment(p1, p2, q1, d3) or on_segment(p1, p2, q2, d4)
+            or (d1 * d2 < 0 and d3 * d4 < 0))
 
 class RoadGraph:
     def __init__(self, source):
@@ -97,6 +103,10 @@ class RoadGraph:
         for p in points[1:]:
             if distance(compact[-1],p)>.05:compact.append(checked_point(p))
         if len(compact)<2:compact.append(checked_point(end))
+        if self.wall_segments:
+            coords = [east_north(self.origin, p) for p in compact]
+            if any(self.crosses_wall(a, b) for a, b in zip(coords, coords[1:])):
+                raise ValueError('Final walking route intersects a wall barrier.')
         return compact,{'start_road_gap_m':s[0],'target_road_gap_m':t[0],
                         'distance_m':sum(distance(a,b) for a,b in zip(compact,compact[1:]))}
 

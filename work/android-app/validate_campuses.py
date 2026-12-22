@@ -249,6 +249,32 @@ class WallAndStabilityTests(unittest.TestCase):
    for p1,p2 in zip(lpath,lpath[1:]):
     self.assertFalse(rg.crosses_wall(east_north(rg.origin,p1),east_north(rg.origin,p2)))
   self.assertGreater(loop_dist,300);self.assertLess(loop_dist,450)
+ def test_wall_includes_corners_and_overlap(self):
+  from campus_routes import _segments_intersect as hits
+  for a,b in [((0,0),(0,1)),((-1,1),(1,-1)),((1,0),(4,0))]:
+   self.assertTrue(hits(a,b,(0,0),(2,0)))
+  self.assertFalse(hits((3,0),(4,0),(0,0),(2,0)))
+ def test_jiading_gate_and_street_turns(self):
+  from checkpoint_calibration import graph_for
+  from mumu_bridge import distance
+  rg=graph_for(APP,self.legacy)
+  cp=self.legacy['checkpoints']
+  gate=rg.nodes['inner_e']
+  from mumu_bridge import gcj02
+  lon,lat=gcj02(gate['longitude'],gate['latitude'])
+  self.assertAlmostEqual(lon,121.18063563,places=7)
+  self.assertAlmostEqual(lat,31.35696590,places=7)
+  self.assertTrue(rg.crosses_wall(rg.xy['gate_road'],rg.xy['track_10']))
+  self.assertFalse(rg.crosses_wall(rg.xy['inner_e'],rg.xy['track_8']))
+  for a in [self.legacy['seed_wgs84'],cp['西1号点'],cp['西3号点'],cp['西5号点']]:
+   for b in [cp['操场1'],cp['操场4'],cp['操场5']]:
+    for start,end in [(a,b),(b,a)]:
+     path,_=rg.route(start,end)
+     self.assertEqual(sum(distance(q,gate)<0.1 for q in path),1)
+  for a,b,via in [('n2','cross_e','main'),('n_e','cross_e','gate_road'),('w3','west_turn','west_mid'),('east1','east_junction','e_branch')]:
+   path,_=rg.route(rg.nodes[a],rg.nodes[b])
+   self.assertTrue(any(distance(q,rg.nodes[via])<0.1 for q in path))
+   self.assertFalse(any(distance(q,gate)<0.1 for q in path))
  def test_road_graph_rejects_edge_crossing_wall(self):
   from campus_routes import RoadGraph
   bad={'nodes':{'a':{'longitude':121.174,'latitude':31.358},'b':{'longitude':121.176,'latitude':31.358}},

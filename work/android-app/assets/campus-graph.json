@@ -1,6 +1,6 @@
 {
   "coordinate_system": "WGS84",
-  "source": "Manual trace of campus white road centrelines plus fitted 400m stadium oval track and East Gate wall barrier",
+  "source": "Jiading base.png roads and oval. Approximate stadium boundary from annotated screenshot, opening on southeast side.",
   "source_frame": "E:\\AndroidLab\\Xiaobudian\\work\\mumu\\validation\\calibration-20261129-201756\\base.png",
   "source_pixel_vertices": {
     "center": [
@@ -8,8 +8,8 @@
       853
     ],
     "main": [
-      495,
-      830
+      542,
+      885
     ],
     "bend": [
       565,
@@ -59,21 +59,13 @@
       301,
       660
     ],
-    "n5": [
-      313,
-      688
-    ],
     "w1": [
-      234,
-      793
-    ],
-    "w2": [
-      217,
-      763
+      249,
+      825
     ],
     "w3": [
-      315,
-      689
+      334,
+      718
     ],
     "w4": [
       132,
@@ -83,21 +75,17 @@
       161,
       949
     ],
-    "w6": [
-      275,
-      872
-    ],
     "w7": [
-      332,
-      951
+      331,
+      945
     ],
     "w8": [
-      231,
-      1017
+      217,
+      1029
     ],
     "w9": [
-      206,
-      977
+      195,
+      995
     ],
     "w10": [
       132,
@@ -107,25 +95,21 @@
       128,
       1121
     ],
-    "w12": [
-      146,
-      1145
-    ],
     "cross_e": [
       690,
       785
     ],
     "east1": [
-      813,
-      703
+      818,
+      699
     ],
     "east2": [
       900,
       651
     ],
     "e_branch": [
-      771,
-      626
+      773,
+      615
     ],
     "e_lane": [
       804,
@@ -136,20 +120,12 @@
       562
     ],
     "inner_e": [
-      600,
-      650
-    ],
-    "inner_e2": [
-      656,
-      624
-    ],
-    "inner_e3": [
-      664,
-      633
+      650.697,
+      701.445
     ],
     "n_e": [
-      508,
-      495
+      514,
+      496
     ],
     "n_e2": [
       566,
@@ -163,29 +139,65 @@
       646,
       483
     ],
-    "e_bend": [
-      710,
-      592
-    ],
-    "e_cross": [
-      756,
-      607
-    ],
     "north": [
       683,
       390
+    ],
+    "gate_road": [
+      671,
+      745
+    ],
+    "east_junction": [
+      643,
+      699
+    ],
+    "east_mid": [
+      589,
+      613
+    ],
+    "west_turn": [
+      279,
+      867
+    ],
+    "west_lower": [
+      271,
+      1100
+    ],
+    "west_bottom": [
+      391,
+      1041
+    ],
+    "west_mid": [
+      231,
+      790
+    ],
+    "west_lane": [
+      312,
+      686
+    ],
+    "west_cross": [
+      190,
+      869
+    ],
+    "west_curve": [
+      332,
+      1061
+    ],
+    "south_turn": [
+      637,
+      1078
     ]
   },
   "attribution": "本机已核验校区道路、400米标准操场环形跑道及体育场围墙；仅适用于本校嘉定校区，进出体育场仅走东门。",
-  "coverage": "Campus roads, stadium oval track (track_0..track_22), East Gate (track_6 <-> inner_e), and perimeter wall barrier.",
+  "coverage": "Stadium access via east_junction -> inner_e -> track_8.",
   "nodes": {
     "center": {
       "longitude": 121.17495986363637,
       "latitude": 31.35811178409091
     },
     "main": {
-      "longitude": 121.17521759090909,
-      "latitude": 31.358224170454545
+      "longitude": 121.17548677272728,
+      "latitude": 31.357955420454545
     },
     "bend": {
       "longitude": 121.17561849999998,
@@ -235,21 +247,13 @@
       "longitude": 121.17410650000004,
       "latitude": 31.35905485227273
     },
-    "n5": {
-      "longitude": 121.17417522727277,
-      "latitude": 31.358918034090912
-    },
     "w1": {
-      "longitude": 121.17372277272733,
-      "latitude": 31.35840496590909
-    },
-    "w2": {
-      "longitude": 121.17362540909097,
-      "latitude": 31.358551556818185
+      "longitude": 121.17380868181819,
+      "latitude": 31.358248602272727
     },
     "w3": {
-      "longitude": 121.17418668181823,
-      "latitude": 31.358913147727275
+      "longitude": 121.17429550000001,
+      "latitude": 31.358771443181816
     },
     "w4": {
       "longitude": 121.17313859090918,
@@ -259,21 +263,17 @@
       "longitude": 121.17330468181827,
       "latitude": 31.357642693181816
     },
-    "w6": {
-      "longitude": 121.17395759090914,
-      "latitude": 31.35801894318182
-    },
     "w7": {
-      "longitude": 121.17428404545458,
-      "latitude": 31.357632920454545
+      "longitude": 121.17427831818183,
+      "latitude": 31.357662238636365
     },
     "w8": {
-      "longitude": 121.17370559090915,
-      "latitude": 31.357310420454542
+      "longitude": 121.17362540909092,
+      "latitude": 31.35725178409091
     },
     "w9": {
-      "longitude": 121.17356240909098,
-      "latitude": 31.357505874999998
+      "longitude": 121.17349940909092,
+      "latitude": 31.357417920454544
     },
     "w10": {
       "longitude": 121.17313859090918,
@@ -283,25 +283,21 @@
       "longitude": 121.17311568181827,
       "latitude": 31.35680223863636
     },
-    "w12": {
-      "longitude": 121.17321877272735,
-      "latitude": 31.356684965909086
-    },
     "cross_e": {
       "longitude": 121.17633440909086,
       "latitude": 31.358444056818183
     },
     "east1": {
-      "longitude": 121.17703886363628,
-      "latitude": 31.358844738636368
+      "longitude": 121.1770675,
+      "latitude": 31.35886428409091
     },
     "east2": {
       "longitude": 121.17753713636353,
       "latitude": 31.35909882954546
     },
     "e_branch": {
-      "longitude": 121.17679831818174,
-      "latitude": 31.359220988636366
+      "longitude": 121.17680977272728,
+      "latitude": 31.359274738636362
     },
     "e_lane": {
       "longitude": 121.17698731818173,
@@ -312,20 +308,12 @@
       "latitude": 31.359533715909095
     },
     "inner_e": {
-      "longitude": 121.17581895454542,
-      "latitude": 31.359103715909093
-    },
-    "inner_e2": {
-      "longitude": 121.17613968181814,
-      "latitude": 31.35923076136364
-    },
-    "inner_e3": {
-      "longitude": 121.17618549999996,
-      "latitude": 31.359186784090912
+      "longitude": 121.17610930957454,
+      "latitude": 31.358852338542384
     },
     "n_e": {
-      "longitude": 121.17529204545454,
-      "latitude": 31.359861102272735
+      "longitude": 121.17532640909091,
+      "latitude": 31.35985621590909
     },
     "n_e2": {
       "longitude": 121.1756242272727,
@@ -339,17 +327,9 @@
       "longitude": 121.17608240909087,
       "latitude": 31.35991973863637
     },
-    "e_bend": {
-      "longitude": 121.17644895454539,
-      "latitude": 31.359387125000005
-    },
-    "e_cross": {
-      "longitude": 121.17671240909084,
-      "latitude": 31.35931382954546
-    },
     "north": {
-      "longitude": 121.17629431818176,
-      "latitude": 31.360374170454552
+      "longitude": 121.17629431818183,
+      "latitude": 31.360374170454545
     },
     "checkpoint_西5号点": {
       "longitude": 121.17637240191152,
@@ -358,10 +338,6 @@
     "checkpoint_西3号点": {
       "longitude": 121.17740374899543,
       "latitude": 31.359547159564375
-    },
-    "se_court": {
-      "longitude": 121.17674902839694,
-      "latitude": 31.35867993194677
     },
     "track_0": {
       "longitude": 121.17499369590391,
@@ -454,225 +430,53 @@
     "track_22": {
       "longitude": 121.1749210755374,
       "latitude": 31.35945206926994
+    },
+    "gate_road": {
+      "longitude": 121.1762255909091,
+      "latitude": 31.358639511363634
+    },
+    "east_junction": {
+      "longitude": 121.17606522727274,
+      "latitude": 31.35886428409091
+    },
+    "east_mid": {
+      "longitude": 121.17575595454547,
+      "latitude": 31.359284511363636
+    },
+    "west_turn": {
+      "longitude": 121.17398050000001,
+      "latitude": 31.358043375
+    },
+    "west_lower": {
+      "longitude": 121.1739346818182,
+      "latitude": 31.356904852272727
+    },
+    "west_bottom": {
+      "longitude": 121.17462195454547,
+      "latitude": 31.357193147727273
+    },
+    "west_mid": {
+      "longitude": 121.17370559090911,
+      "latitude": 31.358419625
+    },
+    "west_lane": {
+      "longitude": 121.1741695,
+      "latitude": 31.35892780681818
+    },
+    "west_cross": {
+      "longitude": 121.17347077272728,
+      "latitude": 31.358033602272727
+    },
+    "west_curve": {
+      "longitude": 121.17428404545456,
+      "latitude": 31.357095420454545
+    },
+    "south_turn": {
+      "longitude": 121.17603086363637,
+      "latitude": 31.35701235227273
     }
   },
   "edges": [
-    [
-      "n2",
-      "n1"
-    ],
-    [
-      "n1",
-      "main"
-    ],
-    [
-      "main",
-      "bend"
-    ],
-    [
-      "bend",
-      "se1"
-    ],
-    [
-      "se1",
-      "se2"
-    ],
-    [
-      "se2",
-      "south"
-    ],
-    [
-      "south",
-      "southwest"
-    ],
-    [
-      "southwest",
-      "swbend"
-    ],
-    [
-      "swbend",
-      "swbend2"
-    ],
-    [
-      "swbend2",
-      "swbend3"
-    ],
-    [
-      "swbend3",
-      "center"
-    ],
-    [
-      "center",
-      "main"
-    ],
-    [
-      "main",
-      "cross_e"
-    ],
-    [
-      "east1",
-      "east2"
-    ],
-    [
-      "east1",
-      "e_branch"
-    ],
-    [
-      "e_branch",
-      "e_lane"
-    ],
-    [
-      "e_lane",
-      "target_lane"
-    ],
-    [
-      "n2",
-      "n_e"
-    ],
-    [
-      "n_e",
-      "n_e2"
-    ],
-    [
-      "n_e2",
-      "north"
-    ],
-    [
-      "n_e2",
-      "n_e3"
-    ],
-    [
-      "n_e3",
-      "n_e4"
-    ],
-    [
-      "n_e4",
-      "e_bend"
-    ],
-    [
-      "e_bend",
-      "e_cross"
-    ],
-    [
-      "e_cross",
-      "e_branch"
-    ],
-    [
-      "inner_e",
-      "inner_e2"
-    ],
-    [
-      "inner_e2",
-      "e_bend"
-    ],
-    [
-      "inner_e2",
-      "inner_e3"
-    ],
-    [
-      "n2",
-      "n3"
-    ],
-    [
-      "n3",
-      "n4"
-    ],
-    [
-      "n4",
-      "n5"
-    ],
-    [
-      "n5",
-      "w3"
-    ],
-    [
-      "w3",
-      "w2"
-    ],
-    [
-      "w2",
-      "w1"
-    ],
-    [
-      "w1",
-      "w6"
-    ],
-    [
-      "w6",
-      "w7"
-    ],
-    [
-      "w7",
-      "w8"
-    ],
-    [
-      "w8",
-      "w9"
-    ],
-    [
-      "w9",
-      "w5"
-    ],
-    [
-      "w5",
-      "w4"
-    ],
-    [
-      "w4",
-      "w1"
-    ],
-    [
-      "w5",
-      "w6"
-    ],
-    [
-      "w7",
-      "center"
-    ],
-    [
-      "w8",
-      "w10"
-    ],
-    [
-      "w10",
-      "w11"
-    ],
-    [
-      "w11",
-      "w12"
-    ],
-    [
-      "w12",
-      "southwest"
-    ],
-    [
-      "checkpoint_西5号点",
-      "cross_e"
-    ],
-    [
-      "checkpoint_西5号点",
-      "east1"
-    ],
-    [
-      "checkpoint_西3号点",
-      "e_lane"
-    ],
-    [
-      "checkpoint_西3号点",
-      "target_lane"
-    ],
-    [
-      "cross_e",
-      "se_court"
-    ],
-    [
-      "se_court",
-      "east1"
-    ],
-    [
-      "e_bend",
-      "se_court"
-    ],
     [
       "track_0",
       "track_1"
@@ -766,80 +570,390 @@
       "track_0"
     ],
     [
-      "track_6",
+      "center",
+      "main"
+    ],
+    [
+      "main",
+      "bend"
+    ],
+    [
+      "bend",
+      "se1"
+    ],
+    [
+      "se1",
+      "se2"
+    ],
+    [
+      "se2",
+      "south_turn"
+    ],
+    [
+      "south_turn",
+      "south"
+    ],
+    [
+      "south",
+      "southwest"
+    ],
+    [
+      "southwest",
+      "swbend"
+    ],
+    [
+      "swbend",
+      "swbend2"
+    ],
+    [
+      "swbend2",
+      "swbend3"
+    ],
+    [
+      "swbend3",
+      "center"
+    ],
+    [
+      "main",
+      "n1"
+    ],
+    [
+      "n1",
+      "n2"
+    ],
+    [
+      "n2",
+      "n_e"
+    ],
+    [
+      "n_e",
+      "n_e2"
+    ],
+    [
+      "n_e2",
+      "north"
+    ],
+    [
+      "n_e",
+      "east_mid"
+    ],
+    [
+      "east_mid",
+      "east_junction"
+    ],
+    [
+      "east_junction",
+      "gate_road"
+    ],
+    [
+      "gate_road",
+      "cross_e"
+    ],
+    [
+      "cross_e",
+      "main"
+    ],
+    [
+      "east_junction",
       "inner_e"
+    ],
+    [
+      "inner_e",
+      "track_8"
+    ],
+    [
+      "east_junction",
+      "e_branch"
+    ],
+    [
+      "e_branch",
+      "e_lane"
+    ],
+    [
+      "e_lane",
+      "target_lane"
+    ],
+    [
+      "target_lane",
+      "checkpoint_西3号点"
+    ],
+    [
+      "cross_e",
+      "checkpoint_西5号点"
+    ],
+    [
+      "checkpoint_西5号点",
+      "east1"
+    ],
+    [
+      "east1",
+      "east2"
+    ],
+    [
+      "east1",
+      "e_branch"
+    ],
+    [
+      "n_e2",
+      "n_e3"
+    ],
+    [
+      "n_e3",
+      "n_e4"
+    ],
+    [
+      "n2",
+      "n3"
+    ],
+    [
+      "n3",
+      "n4"
+    ],
+    [
+      "n4",
+      "west_lane"
+    ],
+    [
+      "west_lane",
+      "w3"
+    ],
+    [
+      "w3",
+      "n1"
+    ],
+    [
+      "w3",
+      "west_mid"
+    ],
+    [
+      "west_mid",
+      "w1"
+    ],
+    [
+      "w1",
+      "west_turn"
+    ],
+    [
+      "west_turn",
+      "w7"
+    ],
+    [
+      "w7",
+      "center"
+    ],
+    [
+      "w1",
+      "west_cross"
+    ],
+    [
+      "west_cross",
+      "w4"
+    ],
+    [
+      "w4",
+      "w5"
+    ],
+    [
+      "w5",
+      "w9"
+    ],
+    [
+      "w9",
+      "w8"
+    ],
+    [
+      "w8",
+      "w7"
+    ],
+    [
+      "w7",
+      "west_bottom"
+    ],
+    [
+      "west_bottom",
+      "southwest"
+    ],
+    [
+      "w5",
+      "west_turn"
+    ],
+    [
+      "w8",
+      "w10"
+    ],
+    [
+      "w10",
+      "w11"
+    ],
+    [
+      "w8",
+      "west_lower"
+    ],
+    [
+      "west_lower",
+      "west_curve"
+    ],
+    [
+      "west_curve",
+      "west_bottom"
     ]
   ],
   "walls": [
     [
       {
-        "longitude": 121.17608027646061,
-        "latitude": 31.359281577270103
+        "longitude": 121.17593350000001,
+        "latitude": 31.35887405681818
       },
       {
-        "longitude": 121.17577486219048,
-        "latitude": 31.359137686011906
+        "longitude": 121.1758246818182,
+        "latitude": 31.358947352272725
       },
       {
-        "longitude": 121.17542620571163,
-        "latitude": 31.359430521538215
+        "longitude": 121.17560131818183,
+        "latitude": 31.359348034090907
       },
       {
-        "longitude": 121.17529856196691,
-        "latitude": 31.35952763613234
+        "longitude": 121.17532068181819,
+        "latitude": 31.35971939772727
       },
       {
-        "longitude": 121.17510037634082,
-        "latitude": 31.359570459670422
+        "longitude": 121.17525195454546,
+        "latitude": 31.35971939772727
       },
       {
-        "longitude": 121.17487487180775,
-        "latitude": 31.35950677473559
+        "longitude": 121.17497704545455,
+        "latitude": 31.359543488636362
       },
       {
-        "longitude": 121.17473292577522,
-        "latitude": 31.359344156084465
+        "longitude": 121.17473077272729,
+        "latitude": 31.359396897727272
       },
       {
-        "longitude": 121.17471795354605,
-        "latitude": 31.35917005397033
+        "longitude": 121.1744845,
+        "latitude": 31.359230761363634
       },
       {
-        "longitude": 121.1752599334917,
-        "latitude": 31.358474330495742
+        "longitude": 121.17468495454547,
+        "latitude": 31.358971784090908
       },
       {
-        "longitude": 121.17538757723642,
-        "latitude": 31.35837721590162
+        "longitude": 121.17488540909092,
+        "latitude": 31.358722579545454
       },
       {
-        "longitude": 121.17558576286251,
-        "latitude": 31.35833439236354
+        "longitude": 121.17518322727274,
+        "latitude": 31.358360988636363
       },
       {
-        "longitude": 121.17581126739559,
-        "latitude": 31.358398077298368
+        "longitude": 121.17548677272728,
+        "latitude": 31.35802871590909
       },
       {
-        "longitude": 121.17594047439324,
-        "latitude": 31.35853336007717
+        "longitude": 121.17579604545456,
+        "latitude": 31.358180193181816
       },
       {
-        "longitude": 121.17597514249672,
-        "latitude": 31.358676313304045
+        "longitude": 121.17608240909092,
+        "latitude": 31.35833655681818
       },
       {
-        "longitude": 121.17593581366165,
-        "latitude": 31.358818384198102
+        "longitude": 121.17624277272728,
+        "latitude": 31.358463602272728
       },
       {
-        "longitude": 121.17590124050915,
-        "latitude": 31.358984801550072
+        "longitude": 121.17624277272728,
+        "latitude": 31.358522238636365
       },
       {
-        "longitude": 121.17611187104028,
-        "latitude": 31.359110706400994
+        "longitude": 121.17613395454546,
+        "latitude": 31.35867371590909
+      },
+      {
+        "longitude": 121.17604804545455,
+        "latitude": 31.358776329545453
       }
     ]
-  ]
+  ],
+  "wall_pixels": [
+    [
+      620,
+      697
+    ],
+    [
+      601,
+      682
+    ],
+    [
+      562,
+      600
+    ],
+    [
+      513,
+      524
+    ],
+    [
+      501,
+      524
+    ],
+    [
+      453,
+      560
+    ],
+    [
+      410,
+      590
+    ],
+    [
+      367,
+      624
+    ],
+    [
+      402,
+      677
+    ],
+    [
+      437,
+      728
+    ],
+    [
+      489,
+      802
+    ],
+    [
+      542,
+      870
+    ],
+    [
+      596,
+      839
+    ],
+    [
+      646,
+      807
+    ],
+    [
+      674,
+      781
+    ],
+    [
+      674,
+      769
+    ],
+    [
+      655,
+      738
+    ],
+    [
+      640,
+      717
+    ]
+  ],
+  "gate_source": {
+    "node": "inner_e",
+    "gcj02": {
+      "longitude": 121.18063563,
+      "latitude": 31.3569659
+    },
+    "note": "User map pin. Wall ends and gate width are approximate."
+  }
 }

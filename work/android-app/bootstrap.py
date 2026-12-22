@@ -2,7 +2,7 @@
 import argparse, json, os, re, shutil, stat, subprocess, sys, time, http.client, signal, winreg
 from pathlib import Path
 
-APP_VERSION = '1.3.15'
+APP_VERSION = '1.3.17'
 PORT = 38261
 _VERSION_DIR_RE = re.compile(r'^\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9._-]+)?$')
 
@@ -382,7 +382,7 @@ def install(root, data, mumu_root, verify=True):
     result = command([*base, 'install', '-r', APP / 'assets' / 'ui-reader.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：ui-reader.apk')
-    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.15 应用…', 95)
+    emit_stage(5, 'running', '正在安装校园跑助手 v1.3.17 应用…', 95)
     result = command([*base, 'install', '-r', APP / 'assets' / 'runner.apk'], timeout=120)
     if 'Success' not in result:
         raise RuntimeError('安卓组件安装失败：runner.apk')
