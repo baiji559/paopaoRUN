@@ -1,3 +1,5 @@
+[![License](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-red)](LICENSE)
+
 # 校园跑助手 v1.3.15（轻量源码直装版）
 
 本仓库为校园跑助手 `v1.3.15` 的完整开源源码工程：支持双校区路线与围墙避障路由、MuMu 12 动态实例及 ADB 端口自动恢复、Windows 一键部署安装器（轻量直装版，体积小于 60 MB）与桌面「校园跑」控制面板，以及配套 Android 应用。
