@@ -1,5 +1,5 @@
 """Automatic local workflow; campus recognition is bounded to reviewed points."""
-import json,math,re,threading,time
+import json,re,threading,time
 from pathlib import Path
 from datetime import datetime
 from mumu_bridge import has_running_record, MuMu,RUN_PERMISSIONS,distance,save_json
@@ -30,11 +30,30 @@ def qualified(data,profile):
 class Motion:
  def __init__(self,mumu,speed,cadence):
   self.m=mumu;self.speed=speed;self.cadence=cadence;self.stop=threading.Event();self.lock=threading.Lock();self.error=None
+  self.timing={}
   self.path=None;self.wanted=None;self.arrived=False;self.heartbeat=time.monotonic();self.threads=[]
  def set_route(self,points):
   cumulative=[0.]
   for a,b in zip(points,points[1:]):cumulative.append(cumulative[-1]+distance(a,b))
   with self.lock:self.path=(points,cumulative,time.monotonic());self.wanted=points[0];self.arrived=False
+ def _shakes(self,clock=time.monotonic):
+  try:
+   interval=60/self.cadence
+   start=due=clock()
+   count=late=0
+   while not self.stop.wait(max(0,due-clock())):
+    began=clock()
+    self.m.shake()
+    finished=clock()
+    count+=1
+    late+=int(finished-began>=interval)
+    # Schedule from the actual start. Never replay a backlog after a stall.
+    due=began+interval
+    self.timing={'commands':count,'window_s':round(finished-start,3),
+                 'last_ms':round((finished-began)*1000),'overruns':late}
+  except Exception as e:
+   self.error=e
+   self.stop.set()
  def start(self):
   def locations():
    try:
@@ -48,13 +67,7 @@ class Motion:
      if point:self.m.location(point)
      self.stop.wait(1)
    except BaseException as e:self.error=e;self.stop.set()
-  def shakes():
-   start=time.monotonic();tick=0.;interval=60/self.cadence
-   try:
-    while not self.stop.wait(max(0,start+tick-time.monotonic())):
-     self.m.shake();tick=(math.floor((time.monotonic()-start)/interval)+1)*interval
-   except BaseException as e:self.error=e;self.stop.set()
-  for fn in (locations,shakes):
+  for fn in (locations,self._shakes):
    thread=threading.Thread(target=fn,daemon=True);self.threads.append(thread);thread.start()
  def close(self):
   self.stop.set()
@@ -408,9 +421,17 @@ class Runner:
     if time.monotonic()-last_metrics>=5:
      try:fetched=metrics(self.ui())
      except RuntimeError:fetched=None
-     if fetched:latest=fetched
+     latest=fetched
      last_metrics=time.monotonic()
-     if fetched:self.emit('正在跑步','全部点位已完成，正在核验里程。' if complete_frames>=2 else ('前往 '+name if name else '正在读取首个目标点位'),phase='running',metrics=latest,passed=self.total if complete_frames>=2 else passed)
+     if fetched:
+      timing=getattr(self.motion,'timing',{})
+      if isinstance(timing,dict) and timing:
+       try:
+        with (self.session/'timing.jsonl').open('a',encoding='utf8') as log:
+         log.write(json.dumps(dict(timing,elapsed=fetched['elapsed'],cadence=fetched['cadence']))+'\n')
+       except OSError:
+        pass  # Optional diagnostics must not interrupt an active session.
+      self.emit('正在跑步','全部点位已完成，正在核验里程。' if complete_frames>=2 else ('前往 '+name if name else '正在读取首个目标点位'),phase='running',metrics=latest,passed=self.total if complete_frames>=2 else passed)
     if complete_frames>=2:
      if qualified(latest,self.profile):
       self.finish(latest);return

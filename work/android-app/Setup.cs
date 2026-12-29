@@ -1848,6 +1848,7 @@ class SetupForm : Form
             else
             {
                 string reason = res != null && res.ContainsKey("reason") && res["reason"] != null ? res["reason"].ToString() : "无法开始";
+                if (reason == "existing_record_needs_review") reason = "所选小步点有未核对的旧记录，请先打开对应版本查看运动记录。";
                 AppendControlLog("未能开始：" + reason);
             }
             await PollControlStateAsync();
@@ -2102,7 +2103,7 @@ class SetupForm : Form
 
 class Program
 {
-    public const string AppVersion = "1.3.17";
+    public const string AppVersion = "1.3.19";
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();

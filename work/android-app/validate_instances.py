@@ -23,6 +23,27 @@ INSTANCES = [
     {'user_id': 11, 'serial': 31, 'name': '小步点（分身 · 编号 31）'},
 ]
 
+class DeviceIsolationTests(unittest.TestCase):
+    def test_no_fallback_to_unrelated_device_or_shared_server_reset(self):
+        m = MuMu()
+        m._adb_devices = Mock(return_value={'emulator-5594':'device','USB123':'device','127.0.0.1:16416':'device'})
+        m._mumu_instances = Mock(return_value=[])
+        m._is_online = Mock(return_value=False)
+        m._restart_adb = Mock()
+        m._connect_serial = Mock(side_effect=lambda serial, devices: serial != '127.0.0.1:16384')
+        with self.assertRaises(RuntimeError):
+            m.ensure_connected()
+        m._restart_adb.assert_not_called()
+        self.assertEqual(m.serial, '127.0.0.1:16384')
+
+    def test_retry_uses_mumu_after_delayed_start(self):
+        m = MuMu()
+        m._adb_devices = Mock(return_value={'emulator-5594':'device'})
+        m._mumu_instances = Mock(return_value=[])
+        m._is_online = Mock(return_value=False)
+        m._connect_serial = Mock(side_effect=[False, True])
+        self.assertEqual(m.ensure_connected(), '127.0.0.1:16384')
+
 class InstanceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / 'temp')

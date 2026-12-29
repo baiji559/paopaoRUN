@@ -467,4 +467,41 @@ class WallAndStabilityTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'wall'):
    rg.project(inside)
 
+class MotionClockTests(unittest.TestCase):
+ def simulate(self,durations):
+  from runner_engine import Motion
+  now=[0.]
+  starts=[]
+  class Device:
+   def shake(self):
+    starts.append(now[0])
+    now[0]+=durations[len(starts)-1]
+  motion=Motion(Device(),3,120)
+  def wait(seconds):
+   if len(starts)>=len(durations):return True
+   now[0]+=seconds
+   return False
+  motion.stop.wait=wait
+  motion._shakes(lambda:now[0])
+  self.assertIsNone(motion.error)
+  return starts,motion.timing
+ def test_overrun_does_not_skip_an_extra_period(self):
+  starts,stats=self.simulate([.51]*10)
+  self.assertAlmostEqual(starts[-1],4.59)
+  self.assertEqual(stats['overruns'],10)
+ def test_exact_interval_and_short_calls(self):
+  self.assertEqual(self.simulate([.5,.25,.1])[0],[0,.5,1])
+ def test_no_backlog_burst_after_stall(self):
+  self.assertEqual(self.simulate([2,.1,.1])[0],[0,2,2.5])
+ def test_stop_before_first_command(self):
+  self.assertEqual(self.simulate([]),([],{}))
+ def test_command_error_stops_motion(self):
+  from runner_engine import Motion
+  dev=Mock()
+  dev.shake.side_effect=RuntimeError('failed')
+  motion=Motion(dev,3,120)
+  motion._shakes()
+  self.assertTrue(motion.stop.is_set())
+  self.assertIsInstance(motion.error,RuntimeError)
+
 if __name__=='__main__':unittest.main()

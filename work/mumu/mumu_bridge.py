@@ -221,6 +221,19 @@ class MuMu:
         time.sleep(0.3)
         return self._is_online(serial)
 
+    def _restart_adb(self):
+        # Stale ADB daemon / offline recovery: reset adb server and retry candidates once
+        try:
+            self._run([self.adb_exe, 'kill-server'], timeout=5)
+        except BaseException:
+            pass
+        time.sleep(0.4)
+        try:
+            self._run([self.adb_exe, 'start-server'], timeout=8)
+        except BaseException:
+            pass
+        time.sleep(0.6)
+
     def ensure_connected(self, auto_launch=False, timeout=15):
         if self._is_online(self.serial):
             return self.serial
@@ -237,15 +250,8 @@ class MuMu:
                 if item['android_started'] or item['process_started']:
                     add(item['vm'], item['serial'])
             add(self.vm, self.serial)
-            for ser, st in devices.items():
-                if st == 'device':
-                    vm_guess = self.vm
-                    m = re.match(r'^127\.0\.0\.1:(\d+)$', ser)
-                    if m:
-                        port = int(m.group(1))
-                        if port >= 16384 and (port - 16384) % 32 == 0:
-                            vm_guess = (port - 16384) // 32
-                    add(vm_guess, ser)
+            # Only use the configured endpoint or endpoints reported by MuMu.
+            # Other online ADB devices may be phones or unrelated emulators.
             for item in instances:
                 add(item['vm'], item['serial'])
             return candidates
@@ -258,19 +264,11 @@ class MuMu:
                 self.serial = ser
                 return self.serial
 
-        # Stale ADB daemon / offline recovery: reset adb server and retry candidates once
-        try:
-            self._run([self.adb_exe, 'kill-server'], timeout=5)
-        except BaseException:
-            pass
-        time.sleep(0.4)
-        try:
-            self._run([self.adb_exe, 'start-server'], timeout=8)
-        except BaseException:
-            pass
-        time.sleep(0.6)
+        # Do not reset the shared ADB daemon while other devices are attached.
+        if not set(devices).difference(ser for _, ser in candidates):
+            self._restart_adb()
         devices = self._adb_devices()
-        for vm, ser in candidates:
+        for vm, ser in gather_candidates(devices):
             if self._connect_serial(ser, devices):
                 self.vm = vm
                 self.serial = ser
